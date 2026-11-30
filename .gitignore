@@ -21,8 +21,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -67,3 +67,4 @@ Thumbs.db
 # Large raw datasets (keep data/README.md tracked)
 data/*
 !data/README.md
+raw_data/
