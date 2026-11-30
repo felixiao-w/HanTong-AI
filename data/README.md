@@ -1,16 +1,27 @@
-# Folder Dataset (`data/`)
+# Folder Dataset (`data/`) — HanTong AI
 
-Folder ini digunakan untuk menyimpan 6 file dataset CSV (dari Kaggle/GitHub) yang dibaca oleh masing-masing AI Agent menggunakan `pandas` serta dianalisis di `notebooks_visdat/`.
+Folder ini menyimpan 6 file dataset CSV (termasuk file CSV asli dari Kaggle) yang diimpor otomatis ke database SQLite (`backend/mandarin.db`) oleh `backend/core/db.py` saat FastAPI startup, serta digunakan untuk analisis EDA pada folder `notebooks_visdat/`.
 
-> **Catatan Git:** Seluruh file dataset di folder ini (kecuali `README.md`) diabaikan oleh `.gitignore` agar repositori tetap ringan. Setiap anggota tim wajib mengunduh dan meletakkan file CSV secara lokal dengan **nama file persis seperti daftar di bawah**.
+> **Catatan Git:** Seluruh file CSV di folder ini (kecuali `README.md`) diabaikan oleh `.gitignore` agar repositori tetap ringan.
 
-## Daftar 6 File CSV Wajib
+## Alur Kerja Kaggle CSV Tanpa Rename Kolom (Precision Retrieval)
 
-| No | Nama File CSV | Modul Agent | Deskripsi Singkat |
-| :-: | :--- | :--- | :--- |
-| 1 | `01_hsk_vocabulary.csv` | `hsk_quiz` | Daftar kosakata HSK (Hanzi, Pinyin, arti, level HSK) untuk flashcard & kuis. |
-| 2 | `02_mandarin_sentences.csv` | `sentence_translator` | Korpus pasangan kalimat Bahasa Mandarin dan terjemahannya. |
-| 3 | `03_hanzi_radicals_strokes.csv` | `hanzi_stroke` | Data karakter Hanzi, radikal, jumlah goresan (*strokes*), dan komponen karakter. |
-| 4 | `04_chinese_dramas_movies.csv` | `drama_recommender` | Katalog drama & film Tiongkok (judul, genre, rating, sinopsis, tahun rilis). |
-| 5 | `05_chinese_culinary_menu.csv` | `culinary_menu` | Daftar menu kuliner khas Tiongkok (nama Mandarin, bahan, rasa, wilayah asal). |
-| 6 | `06_ecommerce_products.csv` | `shopping_assistant` | Data produk e-commerce berbahasa Mandarin (nama produk, kategori, harga, ulasan). |
+1. Saat FastAPI dijalankan (`uvicorn backend.main:app --reload`), *lifespan hook* memanggil `init_db()`.
+2. Untuk setiap tabel pada daftar di bawah:
+   - Jika file CSV tersedia di `data/` dan tidak kosong, data dibaca via `pandas.read_csv()` lalu **seluruh nama kolom dinormalisasi otomatis** (lowercase + underscore, bebas duplikat/kosong) dan dimuat ke SQLite bersama tabel virtual **FTS5** (`<table_name>_fts`) untuk pencarian berperingkat **BM25**.
+   - Jika file CSV belum ada di `data/`, `backend/core/db.py` otomatis mengisi **`dummy_fallback`** (>= 7 baris per tabel) agar seluruh sub-agent dan endpoint API langsung siap didemokan tanpa error.
+3. **Kamu TIDAK PERLU me-rename kolom di file CSV Kaggle atau Jupyter Notebook!**
+   - Jalankan server backend, lalu buka `GET http://127.0.0.1:8000/api/v1/db/stats`.
+   - Lihat daftar `columns` aktual untuk tabel milikmu, lalu tulis **4–6 nama kolom terpenting** tersebut ke konstanta `SELECTED_COLUMNS` di `backend/agents/<nama_agent>/tools.py` (abaikan kolom URL gambar, link, atau ID acak).
+   - Jika `SELECTED_COLUMNS` belum sempat diperbarui saat CSV baru dimasukkan, sistem otomatis memilih maksimal 6 kolom non-URL/ID teknis secara aman tanpa error.
+
+## Daftar 6 File CSV & Tabel SQLite
+
+| No | Nama File CSV (`data/`) | Nama Tabel SQLite | Modul Sub-Agent (`backend/agents/`) | Tool Pencarian & Agregasi |
+| :-: | :--- | :--- | :--- | :--- |
+| 1 | `01_hsk_vocabulary.csv` | `hsk_vocab` | `hsk_quiz` | `get_hsk_vocab`, `get_hsk_stats` |
+| 2 | `02_mandarin_sentences.csv` | `sentences` | `sentence_translator` | `search_sentences`, `get_sentences_stats` |
+| 3 | `03_hanzi_radicals_strokes.csv` | `hanzi_strokes` | `hanzi_stroke` | `get_hanzi_strokes`, `get_hanzi_stats` |
+| 4 | `04_chinese_dramas_movies.csv` | `dramas` | `drama_recommender` | `search_dramas`, `get_drama_stats` |
+| 5 | `05_chinese_culinary_menu.csv` | `culinary` | `culinary_menu` | `search_culinary`, `get_culinary_stats` |
+| 6 | `06_ecommerce_products.csv` | `products` | `shopping_assistant` | `search_products`, `get_product_stats` |

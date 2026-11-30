@@ -1,32 +1,41 @@
 """Logika utama Mandarin Shopping Assistant Agent."""
 
-from backend.core.llm_client import generate_structured_response
-from backend.core.schemas import AgentRequest, AgentResponse
+from typing import Any, Dict, List, Optional
+
+from backend.core.db import search_table_ranked
+from backend.core.llm_gateway import build_relay_query, run_tool_augmented_agent
 
 from .prompts import SYSTEM_PROMPT
-from .tools import format_products_context, search_ecommerce_products
+from .tools import SELECTED_COLUMNS, get_product_stats, search_products
 
 AGENT_NAME = "shopping_assistant"
 
 
-def run(request: AgentRequest) -> AgentResponse:
-    """Menjalankan Mandarin Shopping Assistant Agent dengan konteks dataset produk e-commerce."""
-    records = search_ecommerce_products(query=request.user_input, filters=request.filters, limit=5)
-    dataset_context = format_products_context(records)
+def run(
+    message: str,
+    history: Optional[List[Dict[str, Any]]] = None,
+    context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Menjalankan Mandarin Shopping Assistant Agent dengan tool SQLite `search_products` & `get_product_stats`."""
+    relay_query = build_relay_query(message, context, prioritize_cjk=False)
 
-    user_prompt = (
-        f"Permintaan belanja pengguna:\n{request.user_input}\n\n"
-        f"Filter tambahan:\n{request.filters or {}}\n\n"
-        f"Konteks dataset produk e-commerce:\n{dataset_context}\n\n"
-        f"Pastikan `agent_name` bernilai `{AGENT_NAME}`."
-    )
+    def _fallback_lookup() -> List[Dict[str, Any]]:
+        rows = search_table_ranked(
+            table_name="products",
+            query=relay_query,
+            selected_columns=SELECTED_COLUMNS,
+            limit=5,
+        )
+        return [{**r, "_agent": AGENT_NAME, "_table": "products"} for r in rows]
 
-    response = generate_structured_response(
+    return run_tool_augmented_agent(
+        agent_name=AGENT_NAME,
         system_prompt=SYSTEM_PROMPT,
-        user_prompt=user_prompt,
-        response_schema=AgentResponse,
+        user_message=message,
+        tools=[search_products, get_product_stats],
+        fallback_tool=search_products,
+        fallback_args={"query": relay_query, "limit": 5},
+        fallback_fn=_fallback_lookup,
+        history=history,
+        context=context,
     )
-    response.agent_name = AGENT_NAME
-    if not response.recommended_items and records:
-        response.recommended_items = records
-    return response

@@ -1,60 +1,83 @@
-"""Helper Pandas untuk membaca dan mencari dataset kosakata HSK."""
+"""Tool LangChain SQLite untuk HSK Flashcard & Quiz Agent."""
 
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional, Union
 
-import pandas as pd
+from langchain_core.tools import tool
 
-from backend.core.config import get_data_path
+from backend.core.db import get_table_aggregate, search_table_ranked
 
-DATASET_FILENAME = "01_hsk_vocabulary.csv"
+# ==============================================================================
+# REMINDER WAJIB UNTUK ANGGOTA TIM (CABANG: hsk_quiz)
+# 1. Taruh file CSV Kaggle kamu di folder `data/01_hsk_vocabulary.csv`.
+# 2. Jalankan server backend, lalu buka: http://127.0.0.1:8000/api/v1/db/stats
+# 3. Lihat daftar `columns` milik tabel `hsk_vocab` di endpoint tersebut.
+# 4. GANTI isi `SELECTED_COLUMNS` di bawah ini dengan 4-6 nama kolom TERPENTING
+#    dari CSV Kaggle kamu (abaikan kolom URL gambar, link, atau ID acak).
+#    Contoh: SELECTED_COLUMNS = ["hsk_level", "hanzi", "pinyin", "meaning_id"]
+# 5. Kamu TIDAK PERLU me-rename kolom di file CSV atau Jupyter Notebook!
+# ==============================================================================
+SELECTED_COLUMNS = [
+    "hsk_level",
+    "hanzi",
+    "pinyin",
+    "meaning_id",
+    "part_of_speech",
+    "example_sentence",
+]
 
 
-def load_hsk_dataset() -> pd.DataFrame:
-    """Membaca dataset 01_hsk_vocabulary.csv secara aman menggunakan Pandas."""
-    csv_path = get_data_path(DATASET_FILENAME)
-    try:
-        return pd.read_csv(csv_path)
-    except (FileNotFoundError, pd.errors.EmptyDataError):
-        return pd.DataFrame()
-
-
-def search_hsk_vocabulary(
-    query: str,
-    filters: Optional[Dict[str, Any]] = None,
+@tool
+def get_hsk_vocab(
+    query: str = "",
+    level: Optional[Union[str, int]] = None,
+    hsk_level: Optional[Union[str, int]] = None,
+    sort_by: Optional[str] = None,
     limit: int = 5,
-) -> List[Dict[str, Any]]:
-    """Mencari kosakata HSK yang relevan dari dataset berdasarkan query dan filter opsional."""
-    df = load_hsk_dataset()
-    if df.empty:
-        return []
+) -> str:
+    """WAJIB dipakai untuk mengambil daftar kosakata, flashcard, latihan, atau kuis HSK dari tabel SQLite `hsk_vocab`.
 
-    filtered_df = df.copy()
+    Kosongkan `query` jika hanya ingin mengambil daftar kosakata berdasarkan `level` (misal level='HSK 1' atau 1).
+    Mendukung format level fleksibel ('1', 1, 'HSK 1', 'hsk1') dan auto-resolve kolom level/hsk pada CSV Kaggle.
+    """
+    target_level = level if level is not None and str(level).strip() != "" else hsk_level
+    filters: Optional[Dict[str, Any]] = {"hsk_level": target_level} if target_level is not None and str(target_level).strip() != "" else None
+    records = search_table_ranked(
+        table_name="hsk_vocab",
+        query=query,
+        selected_columns=SELECTED_COLUMNS,
+        filters=filters,
+        sort_by=sort_by,
+        sort_desc=False,
+        limit=limit,
+    )
+    return json.dumps(
+        {
+            "table": "hsk_vocab",
+            "count": len(records),
+            "selected_columns": SELECTED_COLUMNS,
+            "records": records,
+        },
+        ensure_ascii=False,
+    )
 
-    if filters:
-        for key, value in filters.items():
-            if value is not None and key in filtered_df.columns:
-                filtered_df = filtered_df[
-                    filtered_df[key].astype(str).str.lower() == str(value).strip().lower()
-                ]
 
-    keyword = query.strip()
-    if keyword and not filtered_df.empty:
-        mask = filtered_df.astype(str).apply(
-            lambda col: col.str.contains(keyword, case=False, na=False, regex=False)
-        ).any(axis=1)
-        matched_df = filtered_df[mask]
-        if not matched_df.empty:
-            filtered_df = matched_df
-
-    return filtered_df.head(limit).fillna("").to_dict(orient="records")
-
-
-def format_hsk_context(records: List[Dict[str, Any]]) -> str:
-    """Memformat hasil pencarian dataset menjadi konteks teks untuk prompt LLM."""
-    if not records:
-        return (
-            f"Dataset `{DATASET_FILENAME}` belum tersedia di folder data/ atau tidak ada entri "
-            "yang cocok. Gunakan pengetahuan kosakata HSK standar."
-        )
-    return json.dumps(records, ensure_ascii=False, indent=2)
+@tool
+def get_hsk_stats(
+    level: Optional[Union[str, int]] = None,
+    group_by: str = "hsk_level",
+) -> str:
+    """HANYA dipakai jika pengguna menanyakan jumlah total, distribusi, atau statistik agregat kosakata HSK — JANGAN dipakai untuk membuat kuis atau daftar kosakata."""
+    filters: Optional[Dict[str, Any]] = {"hsk_level": level} if level is not None and str(level).strip() != "" else None
+    stats = get_table_aggregate(
+        table_name="hsk_vocab",
+        group_by_col=group_by,
+        filters=filters,
+    )
+    return json.dumps(
+        {
+            "table": "hsk_vocab",
+            "aggregate": stats,
+        },
+        ensure_ascii=False,
+    )

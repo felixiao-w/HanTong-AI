@@ -1,17 +1,73 @@
-"""Core utilities: konfigurasi, kontrak skema Pydantic, dan klien Gemini API."""
+"""Core utilities: konfigurasi universal LLM, SQLite DB, skema Pydantic, dan LangGraph StateGraph."""
 
-from .config import BASE_DIR, DATA_DIR, GEMINI_API_KEY, GEMINI_MODEL, get_data_path
-from .llm_client import MissingAPIKeyError, generate_structured_response
-from .schemas import AgentRequest, AgentResponse
+from .config import (
+    BASE_DIR,
+    CORS_ORIGINS,
+    DATA_DIR,
+    DB_PATH,
+    JWT_EXPIRE_HOURS,
+    JWT_SECRET_KEY,
+    LLM_API_KEY,
+    LLM_BASE_URL,
+    LLM_MODEL,
+    LLM_PROVIDER,
+    USER_DB_PATH,
+    get_data_path,
+    is_api_key_configured,
+)
+from .db import (
+    check_db_connection,
+    get_db_stats,
+    get_table_aggregate,
+    init_db,
+    normalize_column_names,
+    query_table,
+    resolve_columns,
+    search_table_ranked,
+)
+from .llm_gateway import (
+    LLMConfigurationError,
+    LLMRateLimitError,
+    LLMServiceUnavailableError,
+    build_relay_query,
+    get_llm,
+    invoke_with_retry,
+    run_tool_augmented_agent,
+)
+from .schemas import ChatRequest, ChatResponse, GraphState, RouteDecision, VALID_AGENTS
 
 __all__ = [
     "BASE_DIR",
+    "CORS_ORIGINS",
     "DATA_DIR",
-    "GEMINI_API_KEY",
-    "GEMINI_MODEL",
+    "DB_PATH",
+    "USER_DB_PATH",
+    "JWT_SECRET_KEY",
+    "JWT_EXPIRE_HOURS",
+    "LLM_PROVIDER",
+    "LLM_MODEL",
+    "LLM_API_KEY",
+    "LLM_BASE_URL",
     "get_data_path",
-    "MissingAPIKeyError",
-    "generate_structured_response",
-    "AgentRequest",
-    "AgentResponse",
+    "is_api_key_configured",
+    "init_db",
+    "query_table",
+    "search_table_ranked",
+    "get_table_aggregate",
+    "resolve_columns",
+    "normalize_column_names",
+    "get_db_stats",
+    "check_db_connection",
+    "get_llm",
+    "invoke_with_retry",
+    "run_tool_augmented_agent",
+    "build_relay_query",
+    "LLMConfigurationError",
+    "LLMRateLimitError",
+    "LLMServiceUnavailableError",
+    "ChatRequest",
+    "ChatResponse",
+    "RouteDecision",
+    "GraphState",
+    "VALID_AGENTS",
 ]

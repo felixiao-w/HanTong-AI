@@ -3,6 +3,12 @@
 .env.local
 .env.*.local
 
+# SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+backend/mandarin.db
+
 # Python cache & build artifacts
 __pycache__/
 *.py[cod]
@@ -42,7 +48,15 @@ env/
 .coverage
 htmlcov/
 
-# OS & editor files
+# Frontend Next.js & Node.js
+node_modules/
+frontend/node_modules/
+.next/
+frontend/.next/
+out/
+
+# Local caches & OS / editor files
+.cache/
 .DS_Store
 Thumbs.db
 .vscode/

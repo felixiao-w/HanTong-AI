@@ -1,60 +1,96 @@
-"""Helper Pandas untuk membaca dan mencari dataset radikal & goresan Hanzi."""
+"""Tool LangChain SQLite untuk Hanzi Stroke & Character Agent."""
 
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
-import pandas as pd
+from langchain_core.tools import tool
 
-from backend.core.config import get_data_path
+from backend.core.db import get_table_aggregate, search_table_ranked
 
-DATASET_FILENAME = "03_hanzi_radicals_strokes.csv"
+# ==============================================================================
+# REMINDER WAJIB UNTUK ANGGOTA TIM (CABANG: hanzi_stroke)
+# 1. Taruh file CSV Kaggle kamu di folder `data/03_hanzi_radicals_strokes.csv`.
+# 2. Jalankan server backend, lalu buka: http://127.0.0.1:8000/api/v1/db/stats
+# 3. Lihat daftar `columns` milik tabel `hanzi_strokes` di endpoint tersebut.
+# 4. GANTI isi `SELECTED_COLUMNS` di bawah ini dengan 4-6 nama kolom TERPENTING
+#    dari CSV Kaggle kamu (abaikan kolom URL gambar, link, atau ID acak).
+#    Contoh: SELECTED_COLUMNS = ["character", "pinyin", "radical", "stroke_count", "stroke_order"]
+# 5. Kamu TIDAK PERLU me-rename kolom di file CSV atau Jupyter Notebook!
+# ==============================================================================
+SELECTED_COLUMNS = [
+    "character",
+    "pinyin",
+    "meaning_id",
+    "radical",
+    "stroke_count",
+    "stroke_order",
+    "components",
+    "mnemonic",
+]
 
 
-def load_hanzi_dataset() -> pd.DataFrame:
-    """Membaca dataset 03_hanzi_radicals_strokes.csv secara aman menggunakan Pandas."""
-    csv_path = get_data_path(DATASET_FILENAME)
-    try:
-        return pd.read_csv(csv_path)
-    except (FileNotFoundError, pd.errors.EmptyDataError):
-        return pd.DataFrame()
-
-
-def search_hanzi_characters(
-    query: str,
-    filters: Optional[Dict[str, Any]] = None,
+@tool
+def get_hanzi_strokes(
+    query: str = "",
+    radical: Optional[str] = None,
+    max_strokes: Optional[int] = None,
+    sort_by: Optional[str] = None,
     limit: int = 5,
-) -> List[Dict[str, Any]]:
-    """Mencari informasi karakter Hanzi, radikal, atau jumlah goresan dari dataset."""
-    df = load_hanzi_dataset()
-    if df.empty:
-        return []
+) -> str:
+    """WAJIB dipakai untuk membedah karakter Hanzi, radikal, jumlah goresan, dan urutan tulis dari tabel SQLite `hanzi_strokes`.
 
-    filtered_df = df.copy()
+    Isi `query` dengan karakter Hanzi target (misal '麻婆豆腐') atau kata kunci; tiap karakter Hanzi diekstrak otomatis.
+    """
+    filters: Dict[str, Any] = {}
+    if radical:
+        filters["radical"] = radical
+    if max_strokes is not None:
+        filters["max_stroke_count"] = max_strokes
 
-    if filters:
-        for key, value in filters.items():
-            if value is not None and key in filtered_df.columns:
-                filtered_df = filtered_df[
-                    filtered_df[key].astype(str).str.lower() == str(value).strip().lower()
-                ]
+    records = search_table_ranked(
+        table_name="hanzi_strokes",
+        query=query,
+        selected_columns=SELECTED_COLUMNS,
+        filters=filters or None,
+        sort_by=sort_by,
+        sort_desc=False,
+        limit=limit,
+        extract_cjk_chars=True,
+    )
+    return json.dumps(
+        {
+            "table": "hanzi_strokes",
+            "count": len(records),
+            "selected_columns": SELECTED_COLUMNS,
+            "records": records,
+        },
+        ensure_ascii=False,
+    )
 
-    keyword = query.strip()
-    if keyword and not filtered_df.empty:
-        mask = filtered_df.astype(str).apply(
-            lambda col: col.str.contains(keyword, case=False, na=False, regex=False)
-        ).any(axis=1)
-        matched_df = filtered_df[mask]
-        if not matched_df.empty:
-            filtered_df = matched_df
 
-    return filtered_df.head(limit).fillna("").to_dict(orient="records")
+@tool
+def get_hanzi_stats(
+    radical: Optional[str] = None,
+    max_strokes: Optional[int] = None,
+    group_by: str = "radical",
+) -> str:
+    """HANYA dipakai jika pengguna menanyakan total karakter, rata-rata goresan, atau distribusi radikal — JANGAN dipakai untuk membedah karakter tertentu."""
+    filters: Dict[str, Any] = {}
+    if radical:
+        filters["radical"] = radical
+    if max_strokes is not None:
+        filters["max_stroke_count"] = max_strokes
 
-
-def format_hanzi_context(records: List[Dict[str, Any]]) -> str:
-    """Memformat data karakter Hanzi menjadi konteks teks untuk LLM."""
-    if not records:
-        return (
-            f"Dataset `{DATASET_FILENAME}` belum tersedia di folder data/ atau karakter tidak "
-            "ditemukan. Jelaskan radikal, komponen, dan goresan karakter berdasarkan pengetahuan standar."
-        )
-    return json.dumps(records, ensure_ascii=False, indent=2)
+    stats = get_table_aggregate(
+        table_name="hanzi_strokes",
+        group_by_col=group_by,
+        numeric_col="stroke_count",
+        filters=filters or None,
+    )
+    return json.dumps(
+        {
+            "table": "hanzi_strokes",
+            "aggregate": stats,
+        },
+        ensure_ascii=False,
+    )

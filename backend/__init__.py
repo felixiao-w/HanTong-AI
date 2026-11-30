@@ -1,1 +1,1 @@
-"""Backend package untuk Mandarin Ecosystem AI Hub."""
+"""Backend package untuk HanTong AI — Smart Multi-Agent Mandarin Assistant."""

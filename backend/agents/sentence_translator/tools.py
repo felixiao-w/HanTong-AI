@@ -1,60 +1,78 @@
-"""Helper Pandas untuk membaca dan mencari dataset pasangan kalimat Mandarin."""
+"""Tool LangChain SQLite untuk Mandarin Sentence & Translator Agent."""
 
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
-import pandas as pd
+from langchain_core.tools import tool
 
-from backend.core.config import get_data_path
+from backend.core.db import get_table_aggregate, search_table_ranked
 
-DATASET_FILENAME = "02_mandarin_sentences.csv"
+# ==============================================================================
+# REMINDER WAJIB UNTUK ANGGOTA TIM (CABANG: sentence_translator)
+# 1. Taruh file CSV Kaggle kamu di folder `data/02_mandarin_sentences.csv`.
+# 2. Jalankan server backend, lalu buka: http://127.0.0.1:8000/api/v1/db/stats
+# 3. Lihat daftar `columns` milik tabel `sentences` di endpoint tersebut.
+# 4. GANTI isi `SELECTED_COLUMNS` di bawah ini dengan 4-6 nama kolom TERPENTING
+#    dari CSV Kaggle kamu (abaikan kolom URL gambar, link, atau ID acak).
+#    Contoh: SELECTED_COLUMNS = ["category", "mandarin", "pinyin", "indonesian"]
+# 5. Kamu TIDAK PERLU me-rename kolom di file CSV atau Jupyter Notebook!
+# ==============================================================================
+SELECTED_COLUMNS = [
+    "category",
+    "mandarin",
+    "pinyin",
+    "indonesian",
+    "grammar_note",
+]
 
 
-def load_sentences_dataset() -> pd.DataFrame:
-    """Membaca dataset 02_mandarin_sentences.csv secara aman menggunakan Pandas."""
-    csv_path = get_data_path(DATASET_FILENAME)
-    try:
-        return pd.read_csv(csv_path)
-    except (FileNotFoundError, pd.errors.EmptyDataError):
-        return pd.DataFrame()
-
-
+@tool
 def search_sentences(
-    query: str,
-    filters: Optional[Dict[str, Any]] = None,
+    keyword: str = "",
+    query: str = "",
+    category: Optional[str] = None,
     limit: int = 5,
-) -> List[Dict[str, Any]]:
-    """Mencari referensi kalimat Mandarin dari dataset sesuai query dan filter."""
-    df = load_sentences_dataset()
-    if df.empty:
-        return []
+) -> str:
+    """WAJIB dipakai untuk mencari pola kalimat, terjemahan, dan contoh kalimat praktis dari tabel SQLite `sentences`.
 
-    filtered_df = df.copy()
-
-    if filters:
-        for key, value in filters.items():
-            if value is not None and key in filtered_df.columns:
-                filtered_df = filtered_df[
-                    filtered_df[key].astype(str).str.lower() == str(value).strip().lower()
-                ]
-
-    keyword = query.strip()
-    if keyword and not filtered_df.empty:
-        mask = filtered_df.astype(str).apply(
-            lambda col: col.str.contains(keyword, case=False, na=False, regex=False)
-        ).any(axis=1)
-        matched_df = filtered_df[mask]
-        if not matched_df.empty:
-            filtered_df = matched_df
-
-    return filtered_df.head(limit).fillna("").to_dict(orient="records")
+    Isi `keyword` dengan kata kunci Bahasa Indonesia atau Mandarin (misal 'memesan', 'pedas', '麻婆豆腐'); `category` bersifat opsional.
+    """
+    search_text = keyword or query
+    filters: Optional[Dict[str, Any]] = {"category": category} if category else None
+    records = search_table_ranked(
+        table_name="sentences",
+        query=search_text,
+        selected_columns=SELECTED_COLUMNS,
+        filters=filters,
+        limit=limit,
+    )
+    return json.dumps(
+        {
+            "table": "sentences",
+            "count": len(records),
+            "selected_columns": SELECTED_COLUMNS,
+            "records": records,
+        },
+        ensure_ascii=False,
+    )
 
 
-def format_sentences_context(records: List[Dict[str, Any]]) -> str:
-    """Memformat hasil pencarian kalimat menjadi teks konteks untuk LLM."""
-    if not records:
-        return (
-            f"Dataset `{DATASET_FILENAME}` belum tersedia di folder data/ atau tidak ada kalimat "
-            "yang cocok. Lakukan penerjemahan dan analisis tata bahasa secara langsung."
-        )
-    return json.dumps(records, ensure_ascii=False, indent=2)
+@tool
+def get_sentences_stats(
+    category: Optional[str] = None,
+    group_by: str = "category",
+) -> str:
+    """HANYA dipakai jika pengguna menanyakan jumlah total atau distribusi kategori kalimat di tabel `sentences`."""
+    filters: Optional[Dict[str, Any]] = {"category": category} if category else None
+    stats = get_table_aggregate(
+        table_name="sentences",
+        group_by_col=group_by,
+        filters=filters,
+    )
+    return json.dumps(
+        {
+            "table": "sentences",
+            "aggregate": stats,
+        },
+        ensure_ascii=False,
+    )

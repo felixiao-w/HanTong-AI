@@ -1,5 +1,5 @@
 """Modul Mandarin Shopping Assistant Agent."""
 
-from .agent import run
+from .agent import AGENT_NAME, run
 
-__all__ = ["run"]
+__all__ = ["AGENT_NAME", "run"]

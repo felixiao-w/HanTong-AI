@@ -1,32 +1,41 @@
 """Logika utama Mandarin Sentence & Translator Agent."""
 
-from backend.core.llm_client import generate_structured_response
-from backend.core.schemas import AgentRequest, AgentResponse
+from typing import Any, Dict, List, Optional
+
+from backend.core.db import search_table_ranked
+from backend.core.llm_gateway import build_relay_query, run_tool_augmented_agent
 
 from .prompts import SYSTEM_PROMPT
-from .tools import format_sentences_context, search_sentences
+from .tools import SELECTED_COLUMNS, get_sentences_stats, search_sentences
 
 AGENT_NAME = "sentence_translator"
 
 
-def run(request: AgentRequest) -> AgentResponse:
-    """Menjalankan Mandarin Sentence & Translator Agent dengan konteks korpus kalimat."""
-    records = search_sentences(query=request.user_input, filters=request.filters, limit=5)
-    dataset_context = format_sentences_context(records)
+def run(
+    message: str,
+    history: Optional[List[Dict[str, Any]]] = None,
+    context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Menjalankan Mandarin Sentence & Translator Agent dengan tool SQLite `search_sentences` & `get_sentences_stats`."""
+    relay_query = build_relay_query(message, context, prioritize_cjk=False)
 
-    user_prompt = (
-        f"Permintaan penerjemahan / kalimat pengguna:\n{request.user_input}\n\n"
-        f"Filter tambahan:\n{request.filters or {}}\n\n"
-        f"Referensi dataset kalimat:\n{dataset_context}\n\n"
-        f"Pastikan `agent_name` bernilai `{AGENT_NAME}`."
-    )
+    def _fallback_lookup() -> List[Dict[str, Any]]:
+        rows = search_table_ranked(
+            table_name="sentences",
+            query=relay_query,
+            selected_columns=SELECTED_COLUMNS,
+            limit=5,
+        )
+        return [{**r, "_agent": AGENT_NAME, "_table": "sentences"} for r in rows]
 
-    response = generate_structured_response(
+    return run_tool_augmented_agent(
+        agent_name=AGENT_NAME,
         system_prompt=SYSTEM_PROMPT,
-        user_prompt=user_prompt,
-        response_schema=AgentResponse,
+        user_message=message,
+        tools=[search_sentences, get_sentences_stats],
+        fallback_tool=search_sentences,
+        fallback_args={"keyword": relay_query, "limit": 5},
+        fallback_fn=_fallback_lookup,
+        history=history,
+        context=context,
     )
-    response.agent_name = AGENT_NAME
-    if not response.recommended_items and records:
-        response.recommended_items = records
-    return response
