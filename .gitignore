@@ -64,7 +64,5 @@ Thumbs.db
 *.swp
 *.swo
 
-# Large raw datasets (keep data/README.md tracked)
-data/*
-!data/README.md
+# Large unprocessed raw datasets (final CSVs in data/ are tracked in Git)
 raw_data/
