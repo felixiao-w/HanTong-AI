@@ -2,7 +2,7 @@
 
 Folder ini menyimpan 6 file dataset CSV (termasuk file CSV asli dari Kaggle) yang diimpor otomatis ke database SQLite (`backend/mandarin.db`) oleh `backend/core/db.py` saat FastAPI startup, serta digunakan untuk analisis EDA pada folder `notebooks_visdat/`.
 
-> **Catatan Git:** Seluruh file CSV di folder ini (kecuali `README.md`) diabaikan oleh `.gitignore` agar repositori tetap ringan.
+> **Catatan Git:** File dataset CSV final di folder ini ikut di-track di Git agar seluruh tim memiliki dataset lengkap di satu tempat. Simpan file mentah atau berukuran sangat besar di folder `raw_data/` (diabaikan oleh `.gitignore`), dan pastikan setiap file CSV di `data/` tetap di bawah batas 100 MB GitHub.
 
 ## Alur Kerja Kaggle CSV Tanpa Rename Kolom (Precision Retrieval)
 
