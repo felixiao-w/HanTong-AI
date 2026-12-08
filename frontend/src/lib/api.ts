@@ -1,17 +1,32 @@
-import { getToken } from "@/lib/auth";
+import { clearToken, getToken } from "@/lib/auth";
 import type {
   AuthResponse,
   ChatRequest,
   ChatResponse,
+  CulinaryDecideRequest,
+  CulinaryDecideResponse,
   DetailResponse,
+  DramaRecommendRequest,
+  DramaRecommendResponse,
+  HanziAnalyzeRequest,
+  HanziAnalyzeResponse,
   HealthResponse,
+  HskEvaluateRequest,
+  HskEvaluateResponse,
+  HskProgressResponse,
+  HskSessionRequest,
+  HskSessionResponse,
   LoginRequest,
   RegisterRequest,
+  SentenceTranslateRequest,
+  SentenceTranslateResponse,
   SessionCreateRequest,
   SessionItem,
   SessionListResponse,
   SessionMessagesResponse,
   SessionRenameRequest,
+  ShoppingAdviseRequest,
+  ShoppingAdviseResponse,
   UserPublic,
 } from "@/types/api";
 
@@ -42,6 +57,12 @@ const FIELD_LABELS: Record<string, string> = {
   password: "Password",
   title: "Judul sesi",
   message: "Pesan",
+  level: "Level HSK",
+  question_count: "Jumlah soal",
+  characters: "Karakter Hanzi",
+  text: "Teks kalimat",
+  max_budget: "Budget maksimal",
+  min_rating: "Rating minimal",
 };
 
 function formatFastApiValidationErrors(items: ValidationErrorItem[]): string {
@@ -154,6 +175,9 @@ async function requestJson<T>(
   }
 
   if (!response.ok) {
+    if (requireAuth && response.status === 401) {
+      clearToken();
+    }
     const retryAfter = response.headers.get("Retry-After");
     throw new ApiError(response.status, parseErrorMessage(response.status, parsed), retryAfter);
   }
@@ -246,6 +270,103 @@ export function sendChatMessage(payload: ChatRequest): Promise<ChatResponse> {
         session_id: payload.session_id ?? null,
         message: payload.message,
       }),
+    },
+    true
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 6-Module Interactive Studio API Functions
+// ---------------------------------------------------------------------------
+
+export function createHskSession(payload: HskSessionRequest): Promise<HskSessionResponse> {
+  return requestJson<HskSessionResponse>(
+    "/api/v1/studio/hsk/session",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function evaluateHskSession(payload: HskEvaluateRequest): Promise<HskEvaluateResponse> {
+  return requestJson<HskEvaluateResponse>(
+    "/api/v1/studio/hsk/evaluate",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function getHskProgress(): Promise<HskProgressResponse> {
+  return requestJson<HskProgressResponse>(
+    "/api/v1/studio/hsk/progress",
+    { method: "GET", cache: "no-store" },
+    true
+  );
+}
+
+export function analyzeHanziStudio(payload: HanziAnalyzeRequest): Promise<HanziAnalyzeResponse> {
+  return requestJson<HanziAnalyzeResponse>(
+    "/api/v1/studio/hanzi/analyze",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function translateSentenceStudio(
+  payload: SentenceTranslateRequest
+): Promise<SentenceTranslateResponse> {
+  return requestJson<SentenceTranslateResponse>(
+    "/api/v1/studio/sentence/translate",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function recommendDramasStudio(
+  payload: DramaRecommendRequest
+): Promise<DramaRecommendResponse> {
+  return requestJson<DramaRecommendResponse>(
+    "/api/v1/studio/drama/recommend",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function decideCulinaryStudio(
+  payload: CulinaryDecideRequest
+): Promise<CulinaryDecideResponse> {
+  return requestJson<CulinaryDecideResponse>(
+    "/api/v1/studio/culinary/decide",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function adviseShoppingStudio(
+  payload: ShoppingAdviseRequest
+): Promise<ShoppingAdviseResponse> {
+  return requestJson<ShoppingAdviseResponse>(
+    "/api/v1/studio/shopping/advise",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
     },
     true
   );

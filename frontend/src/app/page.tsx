@@ -6,6 +6,7 @@ import {
   ArrowRightIcon,
   BookOpenIcon,
   BrandSeal,
+  CheckCircleIcon,
   DatabaseIcon,
   FilmIcon,
   LanguagesIcon,
@@ -17,66 +18,81 @@ import {
 } from "@/components/Icons";
 import { getHealth, getMe } from "@/lib/api";
 import { clearToken, hasToken } from "@/lib/auth";
-import type { HealthResponse } from "@/types/api";
+import type { HealthResponse, StudioTabId } from "@/types/api";
 
-const SUB_AGENTS = [
+const STUDIO_MODULES: {
+  id: StudioTabId;
+  seal: string;
+  domain: string;
+  name: string;
+  problemSolved: string;
+  description: string;
+  icon: typeof BookOpenIcon;
+  accent: string;
+}[] = [
   {
-    id: "hsk_quiz",
+    id: "hsk",
     seal: "词",
-    domain: "Kosakata & Ujian",
-    name: "HSK Quiz",
+    domain: "HSK 1–9 & Evaluasi",
+    name: "HSK Quiz & Ujian Arena",
+    problemSolved: "Anti-Lupa Kosakata & Diagnostik Kelemahan",
     description:
-      "Latihan kosakata dan soal kuis interaktif HSK 1–6 lengkap dengan Hanzi, Pinyin bernada, dan statistik per level.",
+      "Bank soal acak dari 11.000 entri HSK 3.0 lengkap dengan mode Ujian ber-timer tanpa Pinyin, pelacakan kata salah, dan latihan ulang terarah.",
     icon: BookOpenIcon,
-    accent: "bg-red-50 text-red-800 border-red-200/80",
+    accent: "bg-red-50 text-[#B91C1C] border-red-200/80",
   },
   {
-    id: "sentence_translator",
-    seal: "译",
-    domain: "Kalimat & Tata Bahasa",
-    name: "Sentence Translator",
-    description:
-      "Contoh kalimat kontekstual Bahasa Indonesia ↔ Mandarin beserta catatan partikel dan cara berbicara yang sopan.",
-    icon: LanguagesIcon,
-    accent: "bg-amber-50 text-amber-800 border-amber-200/80",
-  },
-  {
-    id: "hanzi_stroke",
+    id: "hanzi",
     seal: "笔",
-    domain: "Aksara & Radikal",
-    name: "Hanzi Stroke",
+    domain: "Aksara & Disambiguator",
+    name: "Hanzi Stroke Lab",
+    problemSolved: "Anti-Tertukar Karakter Mirip (大 / 太 / 犬)",
     description:
-      "Bedah radikal (bushou), jumlah goresan, urutan penulisan, komponen aksara, dan tips mnemonik per karakter.",
+      "Bedah 9.512 karakter pada grid kaligrafi Mi Zi Ge lengkap dengan radikal, IDS, urutan goresan bernomor, etimologi, dan matriks pembanding.",
     icon: PenToolIcon,
     accent: "bg-stone-100 text-zinc-800 border-stone-200",
   },
   {
-    id: "drama_recommender",
-    seal: "剧",
-    domain: "C-Drama & Film",
-    name: "Drama Recommender",
+    id: "translator",
+    seal: "译",
+    domain: "Konteks Sosial & Grammar",
+    name: "Sentence Translator",
+    problemSolved: "Anti-Canggung Beda Lawan Bicara",
     description:
-      "Rekomendasi drama dan film Tiongkok berdasarkan genre, tahun rilis, rating, dan kosakata dari sinopsisnya.",
+      "Terjemahan Indonesia ↔ Mandarin adaptif untuk teman sebaya, dosen/atasan, atau umum dengan catatan kesopanan dan klik langsung bedah Hanzi.",
+    icon: LanguagesIcon,
+    accent: "bg-amber-50 text-amber-800 border-amber-200/80",
+  },
+  {
+    id: "drama",
+    seal: "剧",
+    domain: "C-Drama & C-Movie",
+    name: "Drama & Film Matchmaker",
+    problemSolved: "Anti-Scroll & Choice Overload",
+    description:
+      "Matchmaker tontonan Tiongkok yang menyesuaikan sisa waktu luang dan mood Anda menjadi maksimal Top 3 kurasi tajam dengan auto filter-relaxation.",
     icon: FilmIcon,
     accent: "bg-indigo-50 text-indigo-800 border-indigo-200/80",
   },
   {
-    id: "culinary_menu",
+    id: "culinary",
     seal: "食",
-    domain: "Kuliner Tiongkok",
-    name: "Culinary Menu",
+    domain: "Kuliner & Pantangan",
+    name: "Kuliner Tiongkok Decider",
+    problemSolved: "Anti-Bingung & Proteksi Pantangan Keras",
     description:
-      "Eksplorasi hidangan khas daerah Tiongkok, profil rasa, bahan utama, catatan halal, hingga kalimat memesan makan.",
+      "Tombol keputusan instan yang mengunci keras pantangan (Tanpa Babi, Tanpa Seafood, Tidak Pedas, Vegetarian) agar menu berisiko tidak pernah bocor.",
     icon: UtensilsIcon,
     accent: "bg-emerald-50 text-emerald-800 border-emerald-200/80",
   },
   {
-    id: "shopping_assistant",
+    id: "shopping",
     seal: "购",
-    domain: "E-Commerce Mandarin",
-    name: "Shopping Assistant",
+    domain: "Belanja & Audit Produk",
+    name: "Shopping Advisor",
+    problemSolved: "Budget Bundler & Anti-Trap Deal Auditor",
     description:
-      "Cari produk Taobao/Tmall/JD sesuai anggaran harga beserta spesifikasi dan frasa menawar ke penjual.",
+      "Rakit paket terbaik di bawah budget maksimal dan audit kredibilitas produk secara deterministik berdasarkan rating, ulasan, dan kewajaran diskon.",
     icon: ShoppingBagIcon,
     accent: "bg-orange-50 text-orange-800 border-orange-200/80",
   },
@@ -131,7 +147,7 @@ export default function LandingPage() {
                 HanTong AI
               </span>
               <span className="hidden text-xs text-stone-500 sm:block">
-                Smart Multi-Agent Mandarin Assistant
+                Interactive Mandarin &amp; Decision Studio
               </span>
             </div>
           </Link>
@@ -154,10 +170,10 @@ export default function LandingPage() {
 
             {isAuthenticated ? (
               <Link
-                href="/chat"
+                href="/studio"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-red-800"
               >
-                <span>Buka Workspace</span>
+                <span>Buka Studio</span>
                 <ArrowRightIcon className="h-3.5 w-3.5" />
               </Link>
             ) : (
@@ -187,44 +203,44 @@ export default function LandingPage() {
             <div className="lg:col-span-7">
               <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white px-3 py-1 text-xs font-medium text-stone-700 shadow-sm">
                 <SparklesIcon className="h-3.5 w-3.5 text-[#B91C1C]" />
-                <span>LangGraph Multi-Agent &bull; SQLite FTS5 Precision Retrieval</span>
+                <span>6-Module Interactive Problem-Solving Studio &bull; Zero-Chat UI</span>
               </div>
 
               <h1 className="text-3xl font-bold leading-[1.18] tracking-tight text-zinc-900 sm:text-4xl lg:text-[42px]">
-                Belajar Bahasa Mandarin Lebih Terarah dengan{" "}
-                <span className="text-[#B91C1C]">6 AI Agent Spesialis</span>
+                Studio Interaktif Mandarin &amp;{" "}
+                <span className="text-[#B91C1C]">Pengambilan Keputusan Cerdas</span>
               </h1>
 
               <p className="mt-4 max-w-2xl text-base leading-relaxed text-stone-600">
-                Satu percakapan di HanTong AI dapat memicu kuis HSK, terjemahan
-                kontekstual, pembedahan goresan Hanzi, rekomendasi drama, kuliner
-                Tiongkok, hingga simulasi belanja secara berurutan dan terverifikasi
-                dari database lokal.
+                Bukan sekadar kotak chat generik. HanTong AI menghadirkan 6 alat kerja
+                terstruktur berbasis SQLite FTS5 &amp; AI: ujian HSK terukur, pembanding
+                aksara mirip, penerjemah konteks sosial, kurator drama, pengambil
+                keputusan kuliner aman pantangan, dan auditor belanja sesuai budget.
               </p>
 
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 {isAuthenticated ? (
                   <Link
-                    href="/chat"
+                    href="/studio"
                     className="inline-flex items-center gap-2 rounded-xl bg-[#B91C1C] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-red-800"
                   >
-                    <span>Buka Workspace</span>
+                    <span>Masuk ke Interactive Studio</span>
                     <ArrowRightIcon className="h-4 w-4" />
                   </Link>
                 ) : (
                   <>
                     <Link
-                      href="/register"
+                      href="/login"
                       className="inline-flex items-center gap-2 rounded-xl bg-[#B91C1C] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-red-800"
                     >
-                      <span>Mulai Belajar Sekarang</span>
+                      <span>Buka Studio Sekarang</span>
                       <ArrowRightIcon className="h-4 w-4" />
                     </Link>
                     <Link
-                      href="/login"
+                      href="/register"
                       className="inline-flex items-center gap-2 rounded-xl border border-stone-300 bg-white px-5 py-3 text-sm font-semibold text-zinc-800 transition hover:bg-stone-100"
                     >
-                      <span>Masuk ke Akun</span>
+                      <span>Daftar Akun Baru</span>
                     </Link>
                   </>
                 )}
@@ -233,56 +249,76 @@ export default function LandingPage() {
               <div className="mt-7 flex flex-wrap items-center gap-5 text-xs text-stone-500">
                 <span className="inline-flex items-center gap-1.5">
                   <DatabaseIcon className="h-4 w-4 text-emerald-700" />
-                  Query SQLite FTS5 BM25 Anti-Halusinasi
+                  11.000 Kosakata HSK + 9.512 Hanzi Terverifikasi SQLite
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <ShieldIcon className="h-4 w-4 text-[#B91C1C]" />
-                  Riwayat Chat Persisten & Terproteksi JWT
+                  Strict Domain Guardrail &amp; Progres Belajar Terproteksi JWT
                 </span>
               </div>
             </div>
 
-            {/* Editorial Preview Card */}
+            {/* Structured Studio Preview Card (Zero-Chat Narrative) */}
             <div className="lg:col-span-5">
-              <div className="rounded-2xl border border-stone-200/90 bg-white p-5 shadow-sm">
-                <div className="mb-3 flex items-center justify-between border-b border-stone-100 pb-3">
-                  <span className="text-xs font-semibold text-zinc-900">
-                    Contoh Estafet Multi-Agent
+              <div className="space-y-3 rounded-2xl border border-stone-200/90 bg-white p-5 shadow-sm">
+                <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+                  <span className="text-xs font-bold text-zinc-900">
+                    Pratinjau Alur Studio Terstruktur
                   </span>
-                  <span className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
-                    llm_router
+                  <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                    6 Modul Sejajar
                   </span>
                 </div>
 
-                <div className="space-y-3 text-xs">
-                  <div className="ml-auto max-w-[90%] rounded-2xl rounded-tr-sm bg-zinc-900 px-3.5 py-2.5 text-white">
-                    &ldquo;Rekomendasikan makanan pedas khas Sichuan, bedah goresan
-                    Hanzi-nya, lalu beri contoh kalimat memesannya!&rdquo;
+                {/* Widget Preview 1: Hanzi Compare */}
+                <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-3.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-[#B91C1C]">
+                      Hanzi Disambiguator
+                    </span>
+                    <span className="font-mono text-stone-500">大 vs 太 vs 犬</span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+                    {[
+                      { ch: "大", py: "dà", str: "3 goresan" },
+                      { ch: "太", py: "tài", str: "4 goresan" },
+                      { ch: "犬", py: "quǎn", str: "4 goresan" },
+                    ].map((c) => (
+                      <div
+                        key={c.ch}
+                        className="mizige-box rounded-lg border border-stone-200 py-2"
+                      >
+                        <p className="font-cjk text-xl font-bold text-zinc-900">
+                          {c.ch}
+                        </p>
+                        <p className="font-mono text-[10px] text-[#B91C1C]">
+                          {c.py}
+                        </p>
+                        <p className="text-[10px] text-stone-500">{c.str}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Widget Preview 2: Pantangan Guard + Shopping Audit */}
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-[11px]">
+                    <p className="inline-flex items-center gap-1 font-bold text-emerald-900">
+                      <ShieldIcon className="h-3.5 w-3.5" />
+                      <span>Pantangan Guard</span>
+                    </p>
+                    <p className="mt-1 text-stone-700">
+                      Tanpa Babi &amp; Tidak Pedas terkunci keras 100% di server.
+                    </p>
                   </div>
 
-                  <div className="rounded-2xl rounded-tl-sm border border-stone-200 bg-stone-50/70 p-3.5">
-                    <div className="mb-2 flex flex-wrap gap-1.5">
-                      <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-800">
-                        1. Culinary Menu
-                      </span>
-                      <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
-                        2. Hanzi Stroke
-                      </span>
-                      <span className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-800">
-                        3. Translator
-                      </span>
-                    </div>
-                    <p className="font-cjk leading-relaxed text-zinc-800">
-                      <strong className="text-zinc-900">麻婆豆腐</strong>{" "}
-                      <span className="text-stone-600">(Mápó Dòufu)</span> &rarr;
-                      bedah karakter{" "}
-                      <span className="font-semibold text-[#B91C1C]">麻</span> (11
-                      goresan),{" "}
-                      <span className="font-semibold text-[#B91C1C]">豆</span> (7
-                      goresan),{" "}
-                      <span className="font-semibold text-[#B91C1C]">腐</span> (14
-                      goresan) &rarr; kalimat pesan:{" "}
-                      <em>&ldquo;请给我一份麻婆豆腐，少辣。&rdquo;</em>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-[11px]">
+                    <p className="inline-flex items-center gap-1 font-bold text-amber-950">
+                      <CheckCircleIcon className="h-3.5 w-3.5 text-emerald-700" />
+                      <span>Trust Audit 88/100</span>
+                    </p>
+                    <p className="mt-1 text-stone-700">
+                      Bundle 2 produk ¥107 &le; ¥120 (Sisa ¥13).
                     </p>
                   </div>
                 </div>
@@ -291,62 +327,65 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Bento Grid 6 Sub-Agents */}
+        {/* Bento Grid 6 Interactive Studio Modules */}
         <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
           <div className="mb-7 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-[#B91C1C]">
-                Arsitektur Spesialis
+                6 Modul Workspace
               </p>
               <h2 className="mt-1 text-2xl font-bold tracking-tight text-zinc-900">
-                6 Sub-Agent Terintegrasi
+                Pemecahan Masalah Spesifik di Setiap Tab
               </h2>
             </div>
             <p className="max-w-md text-xs leading-relaxed text-stone-500">
-              Supervisor Hybrid mengarahkan pertanyaan tunggal lewat aturan cepat
-              (<code className="font-mono text-emerald-800">python_rule</code>)
-              dan pertanyaan lintas-bidang lewat{" "}
-              <code className="font-mono text-indigo-700">llm_router</code>.
+              Setiap modul bekerja sesuai fungsinya secara murni dan dapat melakukan
+              estafet langsung ke <strong className="text-zinc-800">Hanzi Stroke Lab</strong>{" "}
+              saat diperlukan.
             </p>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {SUB_AGENTS.map((agent) => {
-              const Icon = agent.icon;
+            {STUDIO_MODULES.map((mod) => {
+              const Icon = mod.icon;
+              const targetHref = isAuthenticated ? `/studio?tab=${mod.id}` : "/login";
               return (
-                <div
-                  key={agent.id}
-                  className="group relative flex flex-col justify-between rounded-2xl border border-stone-200/90 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-md"
+                <Link
+                  key={mod.id}
+                  href={targetHref}
+                  className="group relative flex flex-col justify-between rounded-2xl border border-stone-200/90 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-red-200 hover:shadow-md"
                 >
                   <div>
                     <div className="mb-4 flex items-start justify-between">
                       <span
-                        className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border ${agent.accent}`}
+                        className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border ${mod.accent}`}
                       >
                         <Icon className="h-5 w-5" />
                       </span>
                       <span className="font-cjk select-none text-2xl font-bold text-stone-200 transition group-hover:text-red-200">
-                        {agent.seal}
+                        {mod.seal}
                       </span>
                     </div>
 
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                      {agent.domain}
+                      {mod.domain}
                     </p>
                     <h3 className="mt-1 text-base font-bold text-zinc-900">
-                      {agent.name}
+                      {mod.name}
                     </h3>
+                    <p className="mt-1 text-[11px] font-semibold text-[#B91C1C]">
+                      {mod.problemSolved}
+                    </p>
                     <p className="mt-2 text-xs leading-relaxed text-stone-600">
-                      {agent.description}
+                      {mod.description}
                     </p>
                   </div>
 
-                  <div className="mt-4 border-t border-stone-100 pt-3">
-                    <span className="font-mono text-[11px] text-stone-400">
-                      agent: {agent.id}
-                    </span>
+                  <div className="mt-4 flex items-center justify-between border-t border-stone-100 pt-3 text-xs font-semibold text-zinc-800 group-hover:text-[#B91C1C]">
+                    <span>Buka Modul</span>
+                    <ArrowRightIcon className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                   </div>
-                </div>
+                </Link>
               );
             })}
           </div>
@@ -357,9 +396,9 @@ export default function LandingPage() {
       <footer className="mt-8 border-t border-stone-200/80 bg-white/70">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-6 text-xs text-stone-500 sm:flex-row sm:px-6">
           <p className="font-medium text-zinc-800">
-            HanTong AI &mdash; Smart Multi-Agent Mandarin Assistant
+            HanTong AI &mdash; Interactive Mandarin &amp; Decision Studio
           </p>
-          <p>LangGraph StateGraph &bull; FastAPI &bull; SQLite FTS5 &bull; Next.js</p>
+          <p>FastAPI &bull; SQLite FTS5 &bull; Strict Domain Guardrail &bull; Next.js 15</p>
         </div>
       </footer>
     </div>

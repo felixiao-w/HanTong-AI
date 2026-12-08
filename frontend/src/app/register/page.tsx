@@ -32,7 +32,7 @@ export default function RegisterPage() {
     getMe()
       .then(() => {
         if (active) {
-          router.replace("/chat");
+          router.replace("/studio");
         }
       })
       .catch(() => {
@@ -75,7 +75,7 @@ export default function RegisterPage() {
         password,
       });
       setToken(res.access_token);
-      router.replace("/chat");
+      router.replace("/studio");
     } catch (err) {
       if (err instanceof ApiError) {
         setErrorMsg(err.message);
@@ -112,7 +112,7 @@ export default function RegisterPage() {
             HanTong AI
           </p>
           <p className="text-[11px] text-stone-500">
-            Smart Multi-Agent Mandarin Assistant
+            Interactive Mandarin &amp; Decision Studio
           </p>
         </div>
       </Link>
@@ -123,8 +123,8 @@ export default function RegisterPage() {
             Buat Akun Baru
           </h1>
           <p className="mt-1 text-xs text-stone-500">
-            Simpan seluruh sesi kuis HSK, terjemahan, dan bedah Hanzi secara
-            otomatis.
+            Simpan seluruh progres HSK, kata lemah, dan akses 6 modul studio
+            interaktif secara terproteksi.
           </p>
         </div>
 

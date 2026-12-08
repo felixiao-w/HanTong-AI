@@ -6,7 +6,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from backend.core import config
 
@@ -125,6 +125,51 @@ def init_user_db(db_path: Optional[Path] = None) -> Dict[str, Any]:
                 """
             )
             conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS hsk_attempts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    level TEXT NOT NULL,
+                    mode TEXT NOT NULL,
+                    show_pinyin INTEGER NOT NULL,
+                    total_questions INTEGER NOT NULL,
+                    correct_count INTEGER NOT NULL,
+                    score_percent REAL NOT NULL,
+                    duration_seconds INTEGER NOT NULL,
+                    ai_feedback TEXT,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_hsk_attempts_user_created
+                ON hsk_attempts(user_id, created_at DESC)
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS hsk_weak_words (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    hanzi TEXT NOT NULL,
+                    pinyin TEXT,
+                    level TEXT,
+                    part_of_speech TEXT,
+                    definition TEXT,
+                    wrong_count INTEGER NOT NULL DEFAULT 1,
+                    last_wrong_at TEXT NOT NULL,
+                    UNIQUE(user_id, hanzi)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_hsk_weak_words_user_wrong
+                ON hsk_weak_words(user_id, wrong_count DESC, last_wrong_at DESC)
+                """
+            )
+            conn.execute(
                 "DELETE FROM revoked_tokens WHERE expires_at <= ?",
                 (_utc_now(),),
             )
@@ -177,7 +222,14 @@ def ensure_user_db_initialized(db_path: Optional[Path] = None) -> None:
     finally:
         conn.close()
 
-    required = {"users", "revoked_tokens", "chat_sessions", "chat_messages"}
+    required = {
+        "users",
+        "revoked_tokens",
+        "chat_sessions",
+        "chat_messages",
+        "hsk_attempts",
+        "hsk_weak_words",
+    }
     if not required.issubset(existing):
         init_user_db(target)
 
@@ -728,3 +780,290 @@ def save_chat_turn_atomic(
         "assistant_message_id": assistant_msg_id,
         "created_at": assistant_ts,
     }
+
+
+# ---------------------------------------------------------------------------
+# HSK Studio Progress & Weak Words (Anti-IDOR: seluruh query terikat `user_id`)
+# ---------------------------------------------------------------------------
+
+def record_hsk_attempt(
+    user_id: Union[str, int],
+    level: str,
+    mode: str,
+    show_pinyin: bool,
+    total_questions: int,
+    correct_count: int,
+    score_percent: float,
+    duration_seconds: int,
+    ai_feedback: str = "",
+    wrong_items: Optional[List[Dict[str, Any]]] = None,
+    correct_hanzi: Optional[List[str]] = None,
+    db_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Menyimpan hasil percobaan HSK dan memperbarui daftar kata lemah milik user."""
+    ensure_user_db_initialized(db_path)
+    uid = str(user_id)
+    now = _utc_now()
+    show_pinyin_int = 1 if show_pinyin else 0
+
+    conn = _connect(db_path)
+    try:
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT INTO hsk_attempts (
+                    user_id, level, mode, show_pinyin, total_questions,
+                    correct_count, score_percent, duration_seconds, ai_feedback, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    uid,
+                    str(level),
+                    str(mode),
+                    show_pinyin_int,
+                    int(total_questions),
+                    int(correct_count),
+                    float(score_percent),
+                    max(0, int(duration_seconds)),
+                    ai_feedback or "",
+                    now,
+                ),
+            )
+            attempt_id = int(cur.lastrowid or 0)
+
+            wrong_hanzi_set: set[str] = set()
+            for item in wrong_items or []:
+                if not isinstance(item, dict):
+                    continue
+                hanzi = str(item.get("hanzi", "")).strip()
+                if not hanzi:
+                    continue
+                wrong_hanzi_set.add(hanzi)
+                conn.execute(
+                    """
+                    INSERT INTO hsk_weak_words (
+                        user_id, hanzi, pinyin, level, part_of_speech, definition,
+                        wrong_count, last_wrong_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+                    ON CONFLICT(user_id, hanzi) DO UPDATE SET
+                        wrong_count = hsk_weak_words.wrong_count + 1,
+                        pinyin = COALESCE(NULLIF(excluded.pinyin, ''), hsk_weak_words.pinyin),
+                        level = COALESCE(NULLIF(excluded.level, ''), hsk_weak_words.level),
+                        part_of_speech = COALESCE(NULLIF(excluded.part_of_speech, ''), hsk_weak_words.part_of_speech),
+                        definition = COALESCE(NULLIF(excluded.definition, ''), hsk_weak_words.definition),
+                        last_wrong_at = excluded.last_wrong_at
+                    """,
+                    (
+                        uid,
+                        hanzi,
+                        str(item.get("pinyin") or "").strip(),
+                        str(item.get("level") or level or "").strip(),
+                        str(item.get("part_of_speech") or "").strip(),
+                        str(item.get("definition") or "").strip(),
+                        now,
+                    ),
+                )
+
+            seen_correct: set[str] = set()
+            for raw_hz in correct_hanzi or []:
+                hz = str(raw_hz or "").strip()
+                if not hz or hz in wrong_hanzi_set or hz in seen_correct:
+                    continue
+                seen_correct.add(hz)
+                conn.execute(
+                    """
+                    UPDATE hsk_weak_words
+                    SET wrong_count = wrong_count - 1
+                    WHERE user_id = ? AND hanzi = ?
+                    """,
+                    (uid, hz),
+                )
+                conn.execute(
+                    """
+                    DELETE FROM hsk_weak_words
+                    WHERE user_id = ? AND hanzi = ? AND wrong_count <= 0
+                    """,
+                    (uid, hz),
+                )
+    finally:
+        conn.close()
+
+    return {
+        "id": attempt_id,
+        "user_id": uid,
+        "level": str(level),
+        "mode": str(mode),
+        "show_pinyin": bool(show_pinyin_int),
+        "total_questions": int(total_questions),
+        "correct_count": int(correct_count),
+        "score_percent": float(score_percent),
+        "duration_seconds": max(0, int(duration_seconds)),
+        "ai_feedback": ai_feedback or "",
+        "created_at": now,
+    }
+
+
+def get_hsk_progress(
+    user_id: Union[str, int],
+    db_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Mengembalikan statistik agregat, 10 riwayat terbaru, dan Top 15 kata lemah milik user."""
+    ensure_user_db_initialized(db_path)
+    uid = str(user_id)
+
+    conn = _connect(db_path)
+    try:
+        agg_row = conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total_attempts,
+                AVG(score_percent) AS avg_score,
+                MAX(score_percent) AS best_score
+            FROM hsk_attempts
+            WHERE user_id = ?
+            """,
+            (uid,),
+        ).fetchone()
+
+        weak_count_row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM hsk_weak_words WHERE user_id = ?",
+            (uid,),
+        ).fetchone()
+
+        recent_rows = conn.execute(
+            """
+            SELECT
+                id, level, mode, show_pinyin, total_questions,
+                correct_count, score_percent, duration_seconds, ai_feedback, created_at
+            FROM hsk_attempts
+            WHERE user_id = ?
+            ORDER BY created_at DESC, id DESC
+            LIMIT 10
+            """,
+            (uid,),
+        ).fetchall()
+
+        weak_rows = conn.execute(
+            """
+            SELECT
+                id, hanzi, pinyin, level, part_of_speech, definition, wrong_count, last_wrong_at
+            FROM hsk_weak_words
+            WHERE user_id = ?
+            ORDER BY wrong_count DESC, last_wrong_at DESC
+            LIMIT 15
+            """,
+            (uid,),
+        ).fetchall()
+
+        total_attempts = int(agg_row["total_attempts"] or 0) if agg_row else 0
+        avg_score = (
+            round(float(agg_row["avg_score"]), 2)
+            if agg_row and agg_row["avg_score"] is not None
+            else 0.0
+        )
+        best_score = (
+            round(float(agg_row["best_score"]), 2)
+            if agg_row and agg_row["best_score"] is not None
+            else 0.0
+        )
+        total_weak_words = int(weak_count_row["cnt"] or 0) if weak_count_row else 0
+
+        recent_attempts = [
+            {
+                "id": int(row["id"]),
+                "level": row["level"],
+                "mode": row["mode"],
+                "show_pinyin": bool(row["show_pinyin"]),
+                "total_questions": int(row["total_questions"]),
+                "correct_count": int(row["correct_count"]),
+                "score_percent": float(row["score_percent"]),
+                "duration_seconds": int(row["duration_seconds"]),
+                "ai_feedback": row["ai_feedback"] or "",
+                "created_at": row["created_at"],
+            }
+            for row in recent_rows
+        ]
+
+        weak_words = [
+            {
+                "id": int(row["id"]),
+                "hanzi": row["hanzi"],
+                "pinyin": row["pinyin"] or "",
+                "level": row["level"] or "",
+                "part_of_speech": row["part_of_speech"] or "",
+                "definition": row["definition"] or "",
+                "wrong_count": int(row["wrong_count"]),
+                "last_wrong_at": row["last_wrong_at"],
+            }
+            for row in weak_rows
+        ]
+
+        return {
+            "stats": {
+                "total_attempts": total_attempts,
+                "avg_score": avg_score,
+                "best_score": best_score,
+                "total_weak_words": total_weak_words,
+            },
+            "recent_attempts": recent_attempts,
+            "weak_words": weak_words,
+        }
+    finally:
+        conn.close()
+
+
+def get_user_weak_words(
+    user_id: Union[str, int],
+    level: Optional[str] = None,
+    limit: int = 20,
+    db_path: Optional[Path] = None,
+) -> List[Dict[str, Any]]:
+    """Mengambil daftar kata lemah milik user (opsional difilter berdasarkan level)."""
+    ensure_user_db_initialized(db_path)
+    uid = str(user_id)
+    safe_limit = max(1, min(int(limit), 50))
+
+    conn = _connect(db_path)
+    try:
+        if level:
+            rows = conn.execute(
+                """
+                SELECT
+                    id, hanzi, pinyin, level, part_of_speech, definition, wrong_count, last_wrong_at
+                FROM hsk_weak_words
+                WHERE user_id = ? AND level = ?
+                ORDER BY wrong_count DESC, last_wrong_at DESC
+                LIMIT ?
+                """,
+                (uid, str(level).strip(), safe_limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT
+                    id, hanzi, pinyin, level, part_of_speech, definition, wrong_count, last_wrong_at
+                FROM hsk_weak_words
+                WHERE user_id = ?
+                ORDER BY wrong_count DESC, last_wrong_at DESC
+                LIMIT ?
+                """,
+                (uid, safe_limit),
+            ).fetchall()
+
+        return [
+            {
+                "id": int(row["id"]),
+                "hanzi": row["hanzi"],
+                "pinyin": row["pinyin"] or "",
+                "level": row["level"] or "",
+                "part_of_speech": row["part_of_speech"] or "",
+                "definition": row["definition"] or "",
+                "wrong_count": int(row["wrong_count"]),
+                "last_wrong_at": row["last_wrong_at"],
+            }
+            for row in rows
+        ]
+    finally:
+        conn.close()

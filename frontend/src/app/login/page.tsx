@@ -31,7 +31,7 @@ export default function LoginPage() {
     getMe()
       .then(() => {
         if (active) {
-          router.replace("/chat");
+          router.replace("/studio");
         }
       })
       .catch(() => {
@@ -60,7 +60,7 @@ export default function LoginPage() {
     try {
       const res = await loginUser({ email: trimmedEmail, password });
       setToken(res.access_token);
-      router.replace("/chat");
+      router.replace("/studio");
     } catch (err) {
       if (err instanceof ApiError) {
         setErrorMsg(err.message);
@@ -96,7 +96,7 @@ export default function LoginPage() {
             HanTong AI
           </p>
           <p className="text-[11px] text-stone-500">
-            Smart Multi-Agent Mandarin Assistant
+            Interactive Mandarin &amp; Decision Studio
           </p>
         </div>
       </Link>
@@ -107,7 +107,7 @@ export default function LoginPage() {
             Masuk ke Akun
           </h1>
           <p className="mt-1 text-xs text-stone-500">
-            Lanjutkan sesi belajar Bahasa Mandarin dan riwayat percakapan Anda.
+            Masuk ke 6-Module Interactive Mandarin &amp; Decision Studio Anda.
           </p>
         </div>
 

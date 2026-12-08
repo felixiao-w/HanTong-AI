@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "HanTong AI — Smart Multi-Agent Mandarin Assistant",
+  title: "HanTong AI — Interactive Mandarin & Decision Studio",
   description:
-    "Platform belajar dan eksplorasi Bahasa Mandarin berbasis LangGraph Multi-Agent (6 AI Agent Spesialis) dan SQLite FTS5 Precision Retrieval.",
+    "Studio interaktif 6 modul pemecahan masalah Bahasa Mandarin & eksplorasi budaya Tiongkok: HSK Quiz & Ujian, Hanzi Stroke Lab, Sentence Translator, C-Drama Matchmaker, Kuliner Tiongkok, dan Shopping Advisor.",
 };
 
 export default function RootLayout({
