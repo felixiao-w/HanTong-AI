@@ -1,21 +1,27 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { motion } from "framer-motion";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   CheckIcon,
   CopyIcon,
   LanguagesIcon,
-  PenToolIcon,
   ShieldIcon,
 } from "@/components/Icons";
 import {
   containsCjk,
   extractCjkOnly,
-  PinyinToggle,
   StudioErrorBanner,
   StudioLoadingCard,
 } from "@/components/studio/StudioControls";
+import { SpotlightCard } from "@/components/ui/spotlight-card";
+import { StatefulActionButton } from "@/components/ui/stateful-action-button";
 import { ApiError, translateSentenceStudio } from "@/lib/api";
+import {
+  CARD_SPRING,
+  resultContainerVariants,
+  resultUnfoldVariants,
+} from "@/lib/motion";
 import type {
   SentenceAudience,
   SentenceDirection,
@@ -23,24 +29,21 @@ import type {
 } from "@/types/api";
 
 interface SentenceStudioTabProps {
+  showPinyin: boolean;
   onInspectHanzi: (chars: string) => void;
   onUnauthorized: () => void;
 }
 
 const DIRECTION_OPTIONS: { value: SentenceDirection; label: string }[] = [
-  { value: "auto", label: "Otomatis" },
+  { value: "auto", label: "Deteksi Otomatis" },
   { value: "id_to_zh", label: "Indonesia → Mandarin" },
   { value: "zh_to_id", label: "Mandarin → Indonesia" },
 ];
 
-const AUDIENCE_OPTIONS: {
-  value: SentenceAudience;
-  label: string;
-  hint: string;
-}[] = [
-  { value: "teman", label: "Teman Sebaya", hint: "Kasual & akrab (你)" },
-  { value: "dosen_atasan", label: "Dosen / Atasan", hint: "Sopan & hormat (您)" },
-  { value: "umum", label: "Pelayan / Umum", hint: "Netral & santun (请)" },
+const AUDIENCE_OPTIONS: { value: SentenceAudience; label: string }[] = [
+  { value: "teman", label: "Lawan Bicara: Teman Sebaya" },
+  { value: "dosen_atasan", label: "Lawan Bicara: Dosen / Atasan" },
+  { value: "umum", label: "Lawan Bicara: Pelayan / Umum" },
 ];
 
 const QUICK_EXAMPLES = [
@@ -50,20 +53,36 @@ const QUICK_EXAMPLES = [
 ];
 
 export function SentenceStudioTab({
+  showPinyin,
   onInspectHanzi,
   onUnauthorized,
 }: SentenceStudioTabProps) {
   const [text, setText] = useState<string>("");
   const [direction, setDirection] = useState<SentenceDirection>("auto");
   const [audience, setAudience] = useState<SentenceAudience>("dosen_atasan");
-  const [showPinyin, setShowPinyin] = useState<boolean>(true);
 
   const [result, setResult] = useState<SentenceTranslateResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [justSucceeded, setJustSucceeded] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [copied, setCopied] = useState<boolean>(false);
+  const successTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (successTimerRef.current !== null) {
+        window.clearTimeout(successTimerRef.current);
+      }
+    };
+  }, []);
 
   async function runTranslate(customText?: string, overridePinyin?: boolean) {
+    if (successTimerRef.current !== null) {
+      window.clearTimeout(successTimerRef.current);
+      successTimerRef.current = null;
+    }
+    setJustSucceeded(false);
+
     const targetText = (customText ?? text).trim();
     if (!targetText) {
       setErrorMsg("Masukkan kalimat yang ingin diterjemahkan.");
@@ -83,7 +102,13 @@ export function SentenceStudioTab({
         show_pinyin: targetPinyin,
       });
       setResult(res);
+      setJustSucceeded(true);
+      successTimerRef.current = window.setTimeout(() => {
+        setJustSucceeded(false);
+        successTimerRef.current = null;
+      }, 1200);
     } catch (err) {
+      setJustSucceeded(false);
       if (err instanceof ApiError) {
         if (err.status === 401) {
           onUnauthorized();
@@ -98,313 +123,346 @@ export function SentenceStudioTab({
     }
   }
 
+  // Jika pil Pinyin dinyalakan kembali setelah request sebelumnya show_pinyin=false
+  useEffect(() => {
+    if (showPinyin && result && !result.pinyin && text.trim() && !isLoading) {
+      void runTranslate(text, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showPinyin]);
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     void runTranslate();
   }
 
-  function handleTogglePinyin(next: boolean) {
-    setShowPinyin(next);
-    if (result && next && !result.pinyin && text.trim()) {
-      void runTranslate(text, true);
-    }
-  }
-
-  async function handleCopyTranslation() {
+  async function handleCopy() {
     if (!result?.translated_text) return;
     try {
       await navigator.clipboard.writeText(result.translated_text);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Ignore clipboard failure in restricted context
+      // Ignore clipboard failures
     }
   }
 
   return (
     <div className="space-y-6">
-      {/* Form Terjemahan Kontekstual */}
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-4">
-          <div>
-            <h2 className="text-lg font-bold tracking-tight text-zinc-900">
-              Social Context &amp; Anti-Canggung Translator
-            </h2>
-            <p className="mt-0.5 text-xs text-stone-500">
-              Terjemahan sesuai lawan bicara (teman vs dosen/atasan vs umum) dengan catatan tata bahasa dan kesopanan.
-            </p>
-          </div>
-          <PinyinToggle checked={showPinyin} onChange={handleTogglePinyin} />
-        </div>
-
-        <div>
-          <label
-            htmlFor="studio-translate-text"
-            className="mb-1.5 block text-xs font-semibold text-zinc-800"
-          >
-            Kalimat Sumber (Bahasa Indonesia atau Mandarin)
-          </label>
-          <textarea
-            id="studio-translate-text"
-            rows={3}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Contoh: Maaf Pak/Bu, saya izin bertanya tentang tugas hari ini..."
-            className="font-cjk w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-sm text-zinc-900 outline-none transition placeholder:text-stone-400 focus:border-[#B91C1C] focus:ring-2 focus:ring-red-100"
-          />
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-stone-500">Contoh cepat:</span>
-            {QUICK_EXAMPLES.map((ex) => (
-              <button
-                key={ex}
-                type="button"
-                onClick={() => setText(ex)}
-                className="font-cjk rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] text-stone-700 transition hover:border-red-200 hover:bg-red-50 hover:text-[#B91C1C]"
-              >
-                {ex}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-12">
-          {/* Arah Terjemahan */}
-          <div className="lg:col-span-5">
-            <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-stone-500">
-              Arah Terjemahan
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {DIRECTION_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setDirection(opt.value)}
-                  className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
-                    direction === opt.value
-                      ? "border-zinc-900 bg-zinc-900 text-white"
-                      : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-50"
-                  }`}
+      {/* Unified DeepL-Style 2-Column Split Frame */}
+      <div>
+        <SpotlightCard variant="elevated" className="overflow-hidden">
+          <form onSubmit={handleSubmit}>
+        <div className="grid grid-cols-1 divide-y divide-[var(--border-soft)] lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+          {/* Kolom Kiri: Sumber */}
+          <div className="flex flex-col justify-between p-6 lg:p-8">
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-4">
+                <select
+                  aria-label="Arah Terjemahan"
+                  value={direction}
+                  onChange={(e) =>
+                    setDirection(e.target.value as SentenceDirection)
+                  }
+                  className="studio-select h-11"
                 >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+                  {DIRECTION_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
 
-          {/* Lawan Bicara */}
-          <div className="lg:col-span-7">
-            <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-stone-500">
-              Lawan Bicara (Register Sosial)
-            </label>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {AUDIENCE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setAudience(opt.value)}
-                  className={`rounded-xl border p-2.5 text-left transition ${
-                    audience === opt.value
-                      ? "border-[#B91C1C] bg-red-50 text-zinc-900 shadow-sm"
-                      : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-50"
-                  }`}
-                >
-                  <p className="text-xs font-bold">{opt.label}</p>
-                  <p className="text-[11px] text-stone-500">{opt.hint}</p>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex justify-end pt-1">
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#B91C1C] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-800 disabled:opacity-60"
-          >
-            <LanguagesIcon className="h-4 w-4" />
-            <span>{isLoading ? "Menerjemahkan..." : "Terjemahkan Kontekstual"}</span>
-          </button>
-        </div>
-      </form>
-
-      <StudioErrorBanner message={errorMsg} onDismiss={() => setErrorMsg("")} />
-
-      {isLoading && (
-        <StudioLoadingCard title="Menyusun terjemahan sesuai konteks kesopanan..." />
-      )}
-
-      {/* Hasil Terjemahan */}
-      {!isLoading && result && (
-        <div className="space-y-5">
-          {/* Kartu Terjemahan Utama */}
-          <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0 flex-1">
-                <span className="inline-block rounded-lg bg-red-50 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#B91C1C]">
-                  {result.direction === "id_to_zh"
-                    ? "Indonesia → Mandarin"
-                    : "Mandarin → Indonesia"}{" "}
-                  &bull; {result.audience.replace("_", " / ")}
-                </span>
-
-                <p className="font-cjk mt-3 text-2xl font-bold leading-snug text-zinc-900 sm:text-3xl">
-                  {result.translated_text}
-                </p>
-
-                {showPinyin && result.pinyin && (
-                  <p className="mt-2 font-mono text-sm font-medium text-[#B91C1C]">
-                    {result.pinyin}
-                  </p>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => void handleCopyTranslation()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-800 transition hover:bg-stone-50"
-              >
-                {copied ? (
-                  <>
-                    <CheckIcon className="h-3.5 w-3.5 text-emerald-700" />
-                    <span className="text-emerald-700">Disalin</span>
-                  </>
-                ) : (
-                  <>
-                    <CopyIcon className="h-3.5 w-3.5" />
-                    <span>Salin</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {/* Catatan Kesopanan Anti-Canggung */}
-            <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-              <div className="flex items-start gap-2.5">
-                <ShieldIcon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
-                <div className="text-xs leading-relaxed text-emerald-950">
-                  <p className="font-bold">Catatan Kesopanan (Anti-Canggung)</p>
-                  <p className="mt-0.5">{result.politeness_note}</p>
+                <div className="flex items-center gap-2.5 text-sm text-[var(--text-muted)]">
+                  <span>Contoh:</span>
+                  {QUICK_EXAMPLES.map((ex, idx) => (
+                    <button
+                      key={ex}
+                      type="button"
+                      onClick={() => setText(ex)}
+                      className="font-mono-nums font-medium text-[var(--text-secondary)] underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--accent)]"
+                    >
+                      #{idx + 1}
+                    </button>
+                  ))}
                 </div>
               </div>
+
+              <textarea
+                rows={5}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="Ketik kalimat Bahasa Indonesia atau Mandarin..."
+                className="font-hanzi-body mt-4 w-full resize-none bg-transparent text-lg leading-relaxed text-[var(--text-primary)] outline-none placeholder:font-sans placeholder:text-base placeholder:text-[var(--text-muted)]"
+              />
             </div>
 
-            {/* Token Hanzi untuk Bedah Goresan */}
-            {result.hanzi_tokens.length > 0 && (
-              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-stone-100 pt-4">
-                <span className="text-[11px] font-semibold text-stone-500">
-                  Bedah Hanzi:
+            <div className="mt-5 flex items-center justify-between border-t border-[var(--border-soft)] pt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  if (successTimerRef.current !== null) {
+                    window.clearTimeout(successTimerRef.current);
+                    successTimerRef.current = null;
+                  }
+                  setJustSucceeded(false);
+                  setText("");
+                  setResult(null);
+                  setErrorMsg("");
+                }}
+                className="text-sm font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+              >
+                Bersihkan
+              </button>
+
+              <StatefulActionButton
+                type="submit"
+                variant="primary"
+                size="lg"
+                isLoading={isLoading}
+                isSuccess={justSucceeded}
+                loadingText="Menerjemahkan..."
+                successText="Selesai"
+                icon={<LanguagesIcon className="h-4 w-4" />}
+              >
+                Terjemahkan
+              </StatefulActionButton>
+            </div>
+          </div>
+
+          {/* Kolom Kanan: Hasil + Lawan Bicara */}
+          <div className="flex flex-col justify-between bg-[var(--bg-subtle)]/35 p-6 lg:p-8">
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-4">
+                <select
+                  aria-label="Lawan Bicara"
+                  value={audience}
+                  onChange={(e) =>
+                    setAudience(e.target.value as SentenceAudience)
+                  }
+                  className="studio-select h-11"
+                >
+                  {AUDIENCE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+
+                {result?.translated_text && (
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => void handleCopy()}
+                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] px-3.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                  >
+                    {copied ? (
+                      <>
+                        <CheckIcon className="h-4 w-4 text-[var(--ok-text)]" />
+                        <span className="text-[var(--ok-text)]">Disalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <CopyIcon className="h-4 w-4" />
+                        <span>Salin</span>
+                      </>
+                    )}
+                  </motion.button>
+                )}
+              </div>
+
+              {isLoading ? (
+                <div className="mt-6 space-y-3.5">
+                  <div className="studio-shimmer h-9 w-3/4 rounded-lg" />
+                  <div className="studio-shimmer h-5 w-1/2 rounded-lg" />
+                </div>
+              ) : result ? (
+                <div className="mt-5 space-y-2.5">
+                  <p
+                    className={`text-3xl font-bold leading-snug text-[var(--text-primary)] lg:text-[34px] ${
+                      containsCjk(result.translated_text)
+                        ? "font-hanzi-display"
+                        : "font-sans"
+                    }`}
+                  >
+                    {result.translated_text}
+                  </p>
+                  {showPinyin && result.pinyin && (
+                    <p className="font-mono-nums text-base font-medium text-[var(--accent)] lg:text-lg">
+                      {result.pinyin}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="mt-7 text-base text-[var(--text-muted)]">
+                  Hasil terjemahan adaptif sesuai lawan bicara akan tampil di
+                  sini.
+                </p>
+              )}
+            </div>
+
+            {result && result.hanzi_tokens.length > 0 && (
+              <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-[var(--border-soft)] pt-4 text-sm">
+                <span className="text-[var(--text-muted)]">
+                  Bedah karakter:
                 </span>
                 {result.hanzi_tokens.map((ch) => (
-                  <button
+                  <motion.button
                     key={ch}
                     type="button"
+                    whileHover={{ y: -2 }}
+                    whileTap={{ scale: 0.96 }}
+                    transition={CARD_SPRING}
                     onClick={() => onInspectHanzi(ch)}
-                    className="font-cjk inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50/60 px-2.5 py-1 text-sm font-bold text-[#B91C1C] transition hover:bg-red-100"
+                    className="font-hanzi-body rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-base font-semibold text-[var(--accent)] transition-opacity hover:opacity-85"
                   >
-                    <span>{ch}</span>
-                    <PenToolIcon className="h-3 w-3" />
-                  </button>
+                    {ch}
+                  </motion.button>
                 ))}
                 {result.hanzi_tokens.length > 1 && (
                   <button
                     type="button"
                     onClick={() => onInspectHanzi(result.hanzi_tokens.join(""))}
-                    className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] font-semibold text-zinc-700 transition hover:bg-stone-100"
+                    className="text-sm font-medium text-[var(--text-secondary)] underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--accent)]"
                   >
-                    Bedah Semua Sekaligus
+                    Bedah semua &rarr;
                   </button>
                 )}
               </div>
             )}
           </div>
+        </div>
+          </form>
+        </SpotlightCard>
+      </div>
 
-          <div className="grid gap-5 lg:grid-cols-2">
-            {/* Grammar Breakdown */}
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-              <h3 className="text-sm font-bold text-zinc-900">
-                Grammar Breakdown
-              </h3>
-              <div className="mt-3 space-y-2.5">
-                {result.grammar_breakdown.map((item, idx) => {
-                  const cjkPart = extractCjkOnly(item.segment);
-                  return (
-                    <div
-                      key={`${item.segment}-${idx}`}
-                      className="flex items-start justify-between gap-3 rounded-xl border border-stone-100 bg-stone-50/70 p-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-cjk text-sm font-bold text-zinc-900">
-                            {item.segment}
-                          </span>
-                          {item.role && (
-                            <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-semibold text-stone-600 ring-1 ring-stone-200">
-                              {item.role}
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-1 text-xs leading-relaxed text-stone-600">
-                          {item.note}
-                        </p>
-                      </div>
-                      {containsCjk(cjkPart) && (
-                        <button
-                          type="button"
-                          onClick={() => onInspectHanzi(cjkPart)}
-                          className="shrink-0 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#B91C1C] transition hover:bg-red-50"
-                        >
-                          Bedah
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
+      <StudioErrorBanner message={errorMsg} onDismiss={() => setErrorMsg("")} />
+
+      {isLoading && !result && (
+        <StudioLoadingCard title="Menganalisis register sosial & struktur tata bahasa..." />
+      )}
+
+      {/* Penjelasan di bawah bingkai utama */}
+      {result && (
+        <motion.div
+          variants={resultContainerVariants}
+          initial="hidden"
+          animate="visible"
+          className={`space-y-6 transition-opacity duration-200 ${
+            isLoading ? "pointer-events-none opacity-60" : "opacity-100"
+          }`}
+        >
+          {/* Catatan Kesopanan Anti-Canggung (Tonal Inset tanpa garis tepi berlebih) */}
+          <motion.div
+            variants={resultUnfoldVariants}
+            className="rounded-2xl bg-[var(--ok-bg)] p-5 lg:p-6"
+          >
+            <div className="flex items-start gap-3">
+              <ShieldIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--ok-text)]" />
+              <div className="text-sm leading-relaxed lg:text-[15px]">
+                <p className="font-semibold text-[var(--ok-text)]">
+                  Catatan Kesopanan
+                </p>
+                <p className="mt-1 text-[var(--text-primary)] opacity-90">
+                  {result.politeness_note}
+                </p>
               </div>
+            </div>
+          </motion.div>
+
+          {/* Hairline Bento 2 Kolom: Grammar Breakdown | Contoh Pembanding */}
+          <div className="grid gap-px overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--border-soft)] lg:grid-cols-2">
+            {/* Grammar Breakdown */}
+            <div className="bg-[var(--bg-canvas)]">
+              <motion.div variants={resultUnfoldVariants} className="h-full">
+                <SpotlightCard variant="flush" className="h-full p-6 lg:p-8">
+                  <div className="border-b border-[var(--border-soft)] pb-4">
+                    <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
+                      Grammar Breakdown
+                    </h3>
+                  </div>
+
+                  <div className="mt-3 divide-y divide-[var(--border-soft)]">
+                    {result.grammar_breakdown.map((item, idx) => {
+                      const cjkPart = extractCjkOnly(item.segment);
+                      return (
+                        <motion.div
+                          key={`${item.segment}-${idx}`}
+                          whileHover={{ x: 2 }}
+                          transition={CARD_SPRING}
+                          className="flex items-start justify-between gap-4 py-3.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <span className="font-hanzi-body text-base font-bold text-[var(--text-primary)] lg:text-lg">
+                                {item.segment}
+                              </span>
+                              {item.role && (
+                                <span className="rounded-lg bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
+                                  {item.role}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">
+                              {item.note}
+                            </p>
+                          </div>
+                          {containsCjk(cjkPart) && (
+                            <motion.button
+                              type="button"
+                              whileTap={{ scale: 0.96 }}
+                              onClick={() => onInspectHanzi(cjkPart)}
+                              className="shrink-0 text-sm font-semibold text-[var(--accent)] transition-colors hover:text-[var(--accent-hover)]"
+                            >
+                              Bedah &rarr;
+                            </motion.button>
+                          )}
+                        </motion.div>
+                      );
+                    })}
+                  </div>
+                </SpotlightCard>
+              </motion.div>
             </div>
 
             {/* Contoh Kalimat Pembanding SQLite */}
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-              <h3 className="text-sm font-bold text-zinc-900">
-                Contoh Kalimat Pembanding (SQLite)
-              </h3>
-              {result.corpus_examples.length === 0 ? (
-                <p className="mt-3 text-xs text-stone-500">
-                  Tidak ada kalimat pembanding di korpus lokal.
-                </p>
-              ) : (
-                <div className="mt-3 space-y-2.5">
-                  {result.corpus_examples.map((ex, idx) => (
-                    <div
-                      key={`${ex.mandarin}-${idx}`}
-                      className="rounded-xl border border-stone-100 bg-stone-50/70 p-3"
-                    >
-                      <p className="font-cjk text-sm font-bold text-zinc-900">
-                        {ex.mandarin}
-                      </p>
-                      {showPinyin && ex.pinyin && (
-                        <p className="mt-0.5 font-mono text-[11px] text-[#B91C1C]">
-                          {ex.pinyin}
-                        </p>
-                      )}
-                      <p className="mt-1 text-xs text-stone-700">
-                        {ex.indonesian}
-                      </p>
-                      {ex.grammar_note && (
-                        <p className="mt-1 text-[11px] text-stone-500">
-                          {ex.grammar_note}
-                        </p>
-                      )}
+            <div className="bg-[var(--bg-canvas)]">
+              <motion.div variants={resultUnfoldVariants} className="h-full">
+                <SpotlightCard variant="flush" className="h-full p-6 lg:p-8">
+                  <div className="border-b border-[var(--border-soft)] pb-4">
+                    <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
+                      Contoh Kalimat Pembanding
+                    </h3>
+                  </div>
+
+                  {result.corpus_examples.length === 0 ? (
+                    <p className="mt-4 text-sm text-[var(--text-muted)]">
+                      Belum ada contoh kalimat pembanding yang cocok.
+                    </p>
+                  ) : (
+                    <div className="mt-3 divide-y divide-[var(--border-soft)]">
+                      {result.corpus_examples.map((ex, idx) => (
+                        <div key={`${ex.mandarin}-${idx}`} className="py-3.5">
+                          <p className="font-hanzi-body text-xl font-semibold text-[var(--text-primary)] lg:text-2xl">
+                            {ex.mandarin}
+                          </p>
+                          {showPinyin && ex.pinyin && (
+                            <p className="font-mono-nums mt-1 text-sm text-[var(--accent)]">
+                              {ex.pinyin}
+                            </p>
+                          )}
+                          <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+                            {ex.indonesian}
+                          </p>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              )}
+                  )}
+                </SpotlightCard>
+              </motion.div>
             </div>
           </div>
-        </div>
+        </motion.div>
       )}
     </div>
   );

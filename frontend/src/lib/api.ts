@@ -1,4 +1,5 @@
 import { clearToken, getToken } from "@/lib/auth";
+import { doneProgress, startProgress } from "@/lib/progress";
 import type {
   AuthResponse,
   ChatRequest,
@@ -126,10 +127,15 @@ function parseErrorMessage(status: number, payload: unknown): string {
   }
 }
 
+export interface RequestProgressOptions {
+  silent?: boolean;
+}
+
 async function requestJson<T>(
   path: string,
   options: RequestInit = {},
-  requireAuth = false
+  requireAuth = false,
+  progressOptions: RequestProgressOptions = {}
 ): Promise<T> {
   const headers = new Headers(options.headers);
   if (!headers.has("Accept")) {
@@ -147,46 +153,63 @@ async function requestJson<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  let response: Response;
+  const silent = Boolean(progressOptions.silent);
+  if (!silent) {
+    startProgress();
+  }
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      headers,
-    });
-  } catch {
-    throw new ApiError(
-      0,
-      `Tidak dapat terhubung ke server backend (${API_BASE_URL}). Pastikan server FastAPI aktif.`
-    );
-  }
-
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  const rawText = await response.text().catch(() => "");
-  let parsed: unknown = null;
-  if (rawText) {
+    let response: Response;
     try {
-      parsed = JSON.parse(rawText);
+      response = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers,
+      });
     } catch {
-      parsed = null;
+      throw new ApiError(
+        0,
+        `Tidak dapat terhubung ke server backend (${API_BASE_URL}). Pastikan server FastAPI aktif.`
+      );
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    const rawText = await response.text().catch(() => "");
+    let parsed: unknown = null;
+    if (rawText) {
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        parsed = null;
+      }
+    }
+
+    if (!response.ok) {
+      if (requireAuth && response.status === 401) {
+        clearToken();
+      }
+      const retryAfter = response.headers.get("Retry-After");
+      throw new ApiError(response.status, parseErrorMessage(response.status, parsed), retryAfter);
+    }
+
+    return parsed as T;
+  } finally {
+    if (!silent) {
+      doneProgress();
     }
   }
-
-  if (!response.ok) {
-    if (requireAuth && response.status === 401) {
-      clearToken();
-    }
-    const retryAfter = response.headers.get("Retry-After");
-    throw new ApiError(response.status, parseErrorMessage(response.status, parsed), retryAfter);
-  }
-
-  return parsed as T;
 }
 
-export function getHealth(): Promise<HealthResponse> {
-  return requestJson<HealthResponse>("/api/v1/health", { method: "GET", cache: "no-store" });
+export function getHealth(
+  progressOptions?: RequestProgressOptions
+): Promise<HealthResponse> {
+  return requestJson<HealthResponse>(
+    "/api/v1/health",
+    { method: "GET", cache: "no-store" },
+    false,
+    progressOptions
+  );
 }
 
 export function registerUser(payload: RegisterRequest): Promise<AuthResponse> {
@@ -203,8 +226,15 @@ export function loginUser(payload: LoginRequest): Promise<AuthResponse> {
   });
 }
 
-export function getMe(): Promise<UserPublic> {
-  return requestJson<UserPublic>("/api/v1/auth/me", { method: "GET", cache: "no-store" }, true);
+export function getMe(
+  progressOptions?: RequestProgressOptions
+): Promise<UserPublic> {
+  return requestJson<UserPublic>(
+    "/api/v1/auth/me",
+    { method: "GET", cache: "no-store" },
+    true,
+    progressOptions
+  );
 }
 
 export function logoutUser(): Promise<DetailResponse> {
@@ -301,11 +331,14 @@ export function evaluateHskSession(payload: HskEvaluateRequest): Promise<HskEval
   );
 }
 
-export function getHskProgress(): Promise<HskProgressResponse> {
+export function getHskProgress(
+  progressOptions?: RequestProgressOptions
+): Promise<HskProgressResponse> {
   return requestJson<HskProgressResponse>(
     "/api/v1/studio/hsk/progress",
     { method: "GET", cache: "no-store" },
-    true
+    true,
+    progressOptions
   );
 }
 

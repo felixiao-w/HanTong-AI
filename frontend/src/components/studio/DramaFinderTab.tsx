@@ -1,28 +1,32 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { FilmIcon, SparklesIcon, StarIcon } from "@/components/Icons";
+import { motion } from "framer-motion";
+import { Sparkles } from "lucide-react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { FilmIcon, StarIcon } from "@/components/Icons";
 import {
   RelaxedNoticeBanner,
   StudioErrorBanner,
   StudioLoadingCard,
 } from "@/components/studio/StudioControls";
+import { SpotlightCard } from "@/components/ui/spotlight-card";
+import { StatefulActionButton } from "@/components/ui/stateful-action-button";
 import { ApiError, recommendDramasStudio } from "@/lib/api";
+import {
+  resultContainerVariants,
+  resultUnfoldVariants,
+} from "@/lib/motion";
 import type { DramaRecommendResponse, DramaTimeBudget } from "@/types/api";
 
 interface DramaFinderTabProps {
   onUnauthorized: () => void;
 }
 
-const TIME_BUDGET_OPTIONS: {
-  value: DramaTimeBudget;
-  label: string;
-  sub: string;
-}[] = [
-  { value: "movie", label: "Film < 2 Jam", sub: "Sekali tonton selesai" },
-  { value: "short_series", label: "Mini-Series", sub: "Ringkas & padat" },
-  { value: "marathon", label: "Maraton Panjang", sub: "24+ episode mendalam" },
-  { value: "any", label: "Bebas", sub: "Semua durasi & format" },
+const TIME_BUDGET_OPTIONS: { value: DramaTimeBudget; label: string }[] = [
+  { value: "any", label: "Waktu: Bebas" },
+  { value: "movie", label: "Film (< 2 Jam)" },
+  { value: "short_series", label: "Mini-Series" },
+  { value: "marathon", label: "Maraton Panjang" },
 ];
 
 const MOOD_PRESETS = [
@@ -34,7 +38,6 @@ const MOOD_PRESETS = [
 ];
 
 const GENRE_OPTIONS = [
-  "",
   "Romantis",
   "Misteri",
   "Komedi",
@@ -45,14 +48,14 @@ const GENRE_OPTIONS = [
 ];
 
 const REGION_OPTIONS = [
-  { value: "", label: "Semua Wilayah" },
+  { value: "", label: "Wilayah: Semua" },
   { value: "China", label: "China" },
   { value: "Taiwan", label: "Taiwan" },
   { value: "Hong Kong", label: "Hong Kong" },
 ];
 
 const MIN_RATING_OPTIONS = [
-  { value: "", label: "Semua Rating" },
+  { value: "", label: "Rating: Semua" },
   { value: "8.0", label: "Minimal 8.0+" },
   { value: "8.5", label: "Minimal 8.5+" },
   { value: "9.0", label: "Minimal 9.0+" },
@@ -67,9 +70,24 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
 
   const [result, setResult] = useState<DramaRecommendResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [justSucceeded, setJustSucceeded] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
+  const successTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (successTimerRef.current !== null) {
+        window.clearTimeout(successTimerRef.current);
+      }
+    };
+  }, []);
 
   async function runRecommend(overrideMood?: string) {
+    if (successTimerRef.current !== null) {
+      window.clearTimeout(successTimerRef.current);
+      successTimerRef.current = null;
+    }
+    setJustSucceeded(false);
     setErrorMsg("");
     setIsLoading(true);
     try {
@@ -81,7 +99,13 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
         min_rating: minRating ? Number(minRating) : null,
       });
       setResult(res);
+      setJustSucceeded(true);
+      successTimerRef.current = window.setTimeout(() => {
+        setJustSucceeded(false);
+        successTimerRef.current = null;
+      }, 1200);
     } catch (err) {
+      setJustSucceeded(false);
       if (err instanceof ApiError) {
         if (err.status === 401) {
           onUnauthorized();
@@ -103,106 +127,94 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
 
   return (
     <div className="space-y-6">
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6"
-      >
-        <div className="border-b border-stone-100 pb-4">
-          <h2 className="text-lg font-bold tracking-tight text-zinc-900">
-            Anti-Scroll C-Drama &amp; C-Movie Matchmaker
-          </h2>
-          <p className="mt-0.5 text-xs text-stone-500">
-            Kurasi maksimal Top 3 judul terbaik sesuai sisa waktu luang dan mood Anda — tanpa bingung scrolling berjam-jam.
-          </p>
-        </div>
-
-        {/* Sisa Waktu Luang */}
-        <div>
-          <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-stone-500">
-            1. Sisa Waktu Luang
-          </label>
-          <div className="grid gap-2.5 sm:grid-cols-4">
-            {TIME_BUDGET_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setTimeBudget(opt.value)}
-                className={`rounded-xl border p-3 text-left transition ${
-                  timeBudget === opt.value
-                    ? "border-[#B91C1C] bg-red-50/80 text-zinc-900 shadow-sm"
-                    : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-50"
-                }`}
-              >
-                <p className="text-xs font-bold">{opt.label}</p>
-                <p className="mt-0.5 text-[11px] text-stone-500">{opt.sub}</p>
-              </button>
-            ))}
+      {/* Command Filter Strip ala Wirecutter */}
+      <div>
+        <SpotlightCard variant="elevated" className="p-6 lg:p-7">
+          <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="flex flex-1 items-center gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-3 py-1 transition-colors focus-within:border-[var(--accent)] focus-within:bg-[var(--bg-canvas)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+            <FilmIcon className="h-5 w-5 shrink-0 text-[var(--text-muted)]" />
+            <input
+              type="text"
+              value={mood}
+              onChange={(e) => setMood(e.target.value)}
+              placeholder="Ceritakan mood saat ini: ringan anti-stres, misteri tegang..."
+              className="h-11 w-full bg-transparent text-[15px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+            />
           </div>
-        </div>
 
-        {/* Mood & Energi */}
-        <div>
-          <label
-            htmlFor="drama-mood-input"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-500"
+          <StatefulActionButton
+            type="submit"
+            variant="primary"
+            size="lg"
+            isLoading={isLoading}
+            isSuccess={justSucceeded}
+            loadingText="Mencocokkan..."
+            successText="Selesai"
+            icon={<Sparkles className="h-4 w-4" />}
+            className="shrink-0"
           >
-            2. Mood &amp; Energi Saat Ini
-          </label>
-          <input
-            id="drama-mood-input"
-            type="text"
-            value={mood}
-            onChange={(e) => setMood(e.target.value)}
-            placeholder="Contoh: ringan anti-stres, misteri tegang, keluarga menyentuh"
-            className="w-full rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm text-zinc-900 outline-none transition focus:border-[#B91C1C] focus:ring-2 focus:ring-red-100"
-          />
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-stone-500">Mood cepat:</span>
-            {MOOD_PRESETS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setMood(preset)}
-                className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
-                  mood === preset
-                    ? "border-zinc-900 bg-zinc-900 text-white"
-                    : "border-stone-200 bg-stone-50 text-stone-700 hover:bg-white"
-                }`}
-              >
-                {preset}
-              </button>
-            ))}
-          </div>
+            Cocokkan
+          </StatefulActionButton>
         </div>
 
-        {/* Genre, Wilayah, Rating Minimal */}
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-zinc-800">
-              Genre
-            </label>
+        {/* Preset Mood + 4 Inline Dropdowns */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border-soft)] pt-4">
+          <p className="text-sm text-[var(--text-muted)]">
+            Mood:{" "}
+            {MOOD_PRESETS.map((preset, idx) => (
+              <span key={preset}>
+                <button
+                  type="button"
+                  onClick={() => setMood(preset)}
+                  className={`transition-colors hover:text-[var(--accent)] ${
+                    mood === preset
+                      ? "font-semibold text-[var(--accent)] underline underline-offset-4"
+                      : "text-[var(--text-secondary)]"
+                  }`}
+                >
+                  {preset}
+                </button>
+                {idx < MOOD_PRESETS.length - 1 && (
+                  <span className="mx-2 text-[var(--text-muted)]">&middot;</span>
+                )}
+              </span>
+            ))}
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2.5">
             <select
+              aria-label="Waktu Luang"
+              value={timeBudget}
+              onChange={(e) => setTimeBudget(e.target.value as DramaTimeBudget)}
+              className="studio-select h-11"
+            >
+              {TIME_BUDGET_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Genre"
               value={genre}
               onChange={(e) => setGenre(e.target.value)}
-              className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-[#B91C1C]"
+              className="studio-select h-11"
             >
-              <option value="">Semua Genre</option>
-              {GENRE_OPTIONS.filter(Boolean).map((g) => (
+              <option value="">Genre: Semua</option>
+              {GENRE_OPTIONS.map((g) => (
                 <option key={g} value={g}>
                   {g}
                 </option>
               ))}
             </select>
-          </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-zinc-800">
-              Wilayah
-            </label>
             <select
+              aria-label="Wilayah"
               value={region}
               onChange={(e) => setRegion(e.target.value)}
-              className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-[#B91C1C]"
+              className="studio-select h-11"
             >
               {REGION_OPTIONS.map((r) => (
                 <option key={r.label} value={r.value}>
@@ -210,16 +222,12 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
                 </option>
               ))}
             </select>
-          </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-zinc-800">
-              Rating Minimal
-            </label>
             <select
+              aria-label="Rating Minimal"
               value={minRating}
               onChange={(e) => setMinRating(e.target.value)}
-              className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-[#B91C1C]"
+              className="studio-select h-11"
             >
               {MIN_RATING_OPTIONS.map((opt) => (
                 <option key={opt.label} value={opt.value}>
@@ -229,121 +237,127 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
             </select>
           </div>
         </div>
-
-        <div className="flex justify-end pt-1">
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#B91C1C] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-800 disabled:opacity-60"
-          >
-            <FilmIcon className="h-4 w-4" />
-            <span>{isLoading ? "Mencocokkan..." : "Cari Top 3 Tontonan"}</span>
-          </button>
-        </div>
-      </form>
+          </form>
+        </SpotlightCard>
+      </div>
 
       <StudioErrorBanner message={errorMsg} onDismiss={() => setErrorMsg("")} />
 
-      {isLoading && (
-        <StudioLoadingCard title="Mengurasi 3 rekomendasi terbaik sesuai mood Anda..." />
+      {isLoading && !result && (
+        <StudioLoadingCard
+          variant="grid-3"
+          title="Mengurasi Top 3 judul terbaik sesuai mood & waktu Anda..."
+        />
       )}
 
-      {!isLoading && result && (
-        <div className="space-y-5">
+      {/* Hasil Kurasi Top 3 (Nol Kuis, Nol Pinyin) */}
+      {result && (
+        <motion.div
+          variants={resultContainerVariants}
+          initial="hidden"
+          animate="visible"
+          className={`space-y-6 transition-opacity duration-200 ${
+            isLoading ? "pointer-events-none opacity-60" : "opacity-100"
+          }`}
+        >
           <RelaxedNoticeBanner notice={result.relaxed_notice} />
 
-          {/* Vibe Check AI */}
-          <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/60 p-5 shadow-sm">
-            <div className="flex items-start gap-2.5">
-              <SparklesIcon className="mt-0.5 h-4 w-4 shrink-0 text-indigo-700" />
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-indigo-900">
-                  Vibe Check AI
-                </p>
-                <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-zinc-800">
-                  {result.ai_vibe_check}
-                </p>
-              </div>
-            </div>
+          {/* Ringkasan Mood */}
+          <motion.div variants={resultUnfoldVariants}>
+            <SpotlightCard variant="inset" className="p-6">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                Ringkasan
+              </h3>
+              <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-[var(--text-primary)] lg:text-[15px]">
+                {result.ai_vibe_check}
+              </p>
+            </SpotlightCard>
+          </motion.div>
+
+          <div>
+            <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
+              Top <span className="font-mono-nums">{result.items.length}</span>{" "}
+              Kurasi Tontonan
+            </h3>
           </div>
 
-          {/* Top 3 Kartu Tontonan Terkurasi (Tanpa kuis & tanpa Pinyin) */}
           {result.items.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center text-xs text-stone-500">
-              Belum ada tontonan yang tersedia di database.
+            <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] p-10 text-center text-sm text-[var(--text-muted)]">
+              Belum ada tontonan yang cocok dengan kriteria ini.
             </div>
           ) : (
-            <div className="grid gap-4 md:grid-cols-3">
+            <motion.div
+              variants={resultContainerVariants}
+              className={`grid gap-px overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--border-soft)] ${
+                result.items.length === 1
+                  ? "md:grid-cols-1"
+                  : result.items.length === 2
+                  ? "md:grid-cols-2"
+                  : "md:grid-cols-3"
+              }`}
+            >
               {result.items.map((item, idx) => (
-                <article
+                <div
                   key={`${item.title}-${idx}`}
-                  className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-white p-5 shadow-sm"
+                  className="bg-[var(--bg-canvas)]"
                 >
-                  <div>
-                    <div className="mb-3 flex items-center justify-between gap-2">
-                      <span className="rounded-lg bg-zinc-900 px-2.5 py-0.5 text-[11px] font-bold text-white">
-                        Pilihan #{idx + 1}
-                      </span>
-                      {item.rating !== null && (
-                        <span className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-900">
-                          <StarIcon className="h-3.5 w-3.5 text-amber-500" />
-                          <span>{item.rating.toFixed(1)}</span>
-                        </span>
-                      )}
-                    </div>
+                  <motion.div variants={resultUnfoldVariants} className="h-full">
+                    <SpotlightCard
+                      as="article"
+                      variant="flush"
+                      className="flex h-full flex-col justify-between p-6 transition-colors hover:bg-[var(--bg-subtle)]/30 lg:p-7"
+                    >
+                      <div>
+                        <div className="mb-4 flex items-center justify-between gap-2">
+                          <span className="font-mono-nums text-sm font-bold text-[var(--accent)]">
+                            0{idx + 1}
+                          </span>
+                          {item.rating !== null && (
+                            <span className="font-mono-nums inline-flex items-center gap-1.5 rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2.5 py-1 text-xs font-bold text-[var(--warn-text)]">
+                              <StarIcon className="h-3.5 w-3.5" />
+                              <span>{item.rating.toFixed(1)}</span>
+                            </span>
+                          )}
+                        </div>
 
-                    <h3 className="text-base font-bold leading-snug text-zinc-900">
-                      {item.title}
-                    </h3>
-                    {item.title_zh && item.title_zh !== item.title && (
-                      <p className="font-cjk mt-0.5 text-sm font-medium text-stone-500">
-                        {item.title_zh}
-                      </p>
-                    )}
+                        <h4 className="text-lg font-bold leading-snug text-[var(--text-primary)] lg:text-xl">
+                          {item.title}
+                        </h4>
+                        {item.title_zh && item.title_zh !== item.title && (
+                          <p className="font-hanzi-display mt-1 text-base text-[var(--text-muted)]">
+                            {item.title_zh}
+                          </p>
+                        )}
 
-                    <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
-                      {item.type && (
-                        <span className="rounded-md bg-stone-100 px-2 py-0.5 font-semibold text-zinc-800">
-                          {item.type}
-                        </span>
-                      )}
-                      {item.year !== null && (
-                        <span className="rounded-md bg-stone-100 px-2 py-0.5 font-medium text-stone-700">
-                          {item.year}
-                        </span>
-                      )}
-                      {item.region && (
-                        <span className="rounded-md bg-stone-100 px-2 py-0.5 font-medium text-stone-700">
-                          {item.region}
-                        </span>
-                      )}
-                      {item.episodes !== null && (
-                        <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800">
-                          {item.episodes} ep
-                        </span>
-                      )}
-                      {item.duration && (
-                        <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800">
-                          {item.duration}
-                        </span>
-                      )}
-                    </div>
+                        <p className="font-mono-nums mt-3 text-sm font-medium text-[var(--text-secondary)]">
+                          {[
+                            item.year ? String(item.year) : null,
+                            item.type || null,
+                            item.region || null,
+                            item.episodes ? `${item.episodes} ep` : null,
+                            item.duration || null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
 
-                    {item.genre && (
-                      <p className="mt-3 text-[11px] font-semibold text-[#B91C1C]">
-                        {item.genre}
-                      </p>
-                    )}
+                        {item.genre && (
+                          <p className="mt-2 text-sm font-semibold text-[var(--accent)]">
+                            {item.genre}
+                          </p>
+                        )}
 
-                    <p className="mt-2 text-xs leading-relaxed text-stone-600">
-                      {item.synopsis || "Sinopsis tidak tersedia."}
-                    </p>
-                  </div>
-                </article>
+                        <p className="mt-3.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+                          {item.synopsis || "Sinopsis tidak tersedia."}
+                        </p>
+                      </div>
+                    </SpotlightCard>
+                  </motion.div>
+                </div>
               ))}
-            </div>
+            </motion.div>
           )}
-        </div>
+        </motion.div>
       )}
     </div>
   );

@@ -1,126 +1,325 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
 import {
-  ArrowRightIcon,
-  BookOpenIcon,
-  BrandSeal,
-  CheckCircleIcon,
-  DatabaseIcon,
-  FilmIcon,
-  LanguagesIcon,
-  PenToolIcon,
-  ShieldIcon,
-  ShoppingBagIcon,
-  SparklesIcon,
-  UtensilsIcon,
-} from "@/components/Icons";
-import { getHealth, getMe } from "@/lib/api";
+  ArrowRight,
+  BookOpen,
+  Database,
+  Film,
+  Languages,
+  PenTool,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
+  UtensilsCrossed,
+} from "lucide-react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { ThemeToggle } from "@/components/ThemeProvider";
+import { FluidAuroraCanvas } from "@/components/ui/fluid-aurora-canvas";
+import { HanTongLogo } from "@/components/ui/hantong-logo";
+import { InteractiveHoverButton } from "@/components/ui/interactive-hover-button";
+import { ScrollExpandMedia } from "@/components/ui/scroll-expansion-hero";
+import { ScrollLinkedReveal } from "@/components/ui/scroll-linked-reveal";
+import {
+  SpotlightBentoGrid,
+  SpotlightCard,
+} from "@/components/ui/spotlight-card";
+import { TransitionLink } from "@/components/ui/transition-link";
+import { getMe } from "@/lib/api";
 import { clearToken, hasToken } from "@/lib/auth";
-import type { HealthResponse, StudioTabId } from "@/types/api";
+import type { StudioTabId } from "@/types/api";
 
-const STUDIO_MODULES: {
-  id: StudioTabId;
-  seal: string;
-  domain: string;
-  name: string;
-  problemSolved: string;
-  description: string;
-  icon: typeof BookOpenIcon;
-  accent: string;
-}[] = [
+const DIFFERENTIATORS = [
   {
-    id: "hsk",
-    seal: "词",
-    domain: "HSK 1–9 & Evaluasi",
-    name: "HSK Quiz & Ujian Arena",
-    problemSolved: "Anti-Lupa Kosakata & Diagnostik Kelemahan",
+    icon: ShieldCheck,
+    title: "Fokus & Terarah",
     description:
-      "Bank soal acak dari 11.000 entri HSK 3.0 lengkap dengan mode Ujian ber-timer tanpa Pinyin, pelacakan kata salah, dan latihan ulang terarah.",
-    icon: BookOpenIcon,
-    accent: "bg-red-50 text-[#B91C1C] border-red-200/80",
+      "Langsung menuju tujuan tanpa distraksi. Setiap modul dan asisten tetap berada di jalur sesuai kebutuhan Anda.",
   },
   {
-    id: "hanzi",
-    seal: "笔",
-    domain: "Aksara & Disambiguator",
-    name: "Hanzi Stroke Lab",
-    problemSolved: "Anti-Tertukar Karakter Mirip (大 / 太 / 犬)",
+    icon: Database,
+    title: "Referensi Terkurasi",
     description:
-      "Bedah 9.512 karakter pada grid kaligrafi Mi Zi Ge lengkap dengan radikal, IDS, urutan goresan bernomor, etimologi, dan matriks pembanding.",
-    icon: PenToolIcon,
-    accent: "bg-stone-100 text-zinc-800 border-stone-200",
+      "Kosakata HSK, urutan goresan Hanzi, dan kurasi pilihan disusun dari data terstruktur yang akurat.",
   },
   {
-    id: "translator",
-    seal: "译",
-    domain: "Konteks Sosial & Grammar",
-    name: "Sentence Translator",
-    problemSolved: "Anti-Canggung Beda Lawan Bicara",
+    icon: Sparkles,
+    title: "Siap Dipakai Sehari-hari",
     description:
-      "Terjemahan Indonesia ↔ Mandarin adaptif untuk teman sebaya, dosen/atasan, atau umum dengan catatan kesopanan dan klik langsung bedah Hanzi.",
-    icon: LanguagesIcon,
-    accent: "bg-amber-50 text-amber-800 border-amber-200/80",
-  },
-  {
-    id: "drama",
-    seal: "剧",
-    domain: "C-Drama & C-Movie",
-    name: "Drama & Film Matchmaker",
-    problemSolved: "Anti-Scroll & Choice Overload",
-    description:
-      "Matchmaker tontonan Tiongkok yang menyesuaikan sisa waktu luang dan mood Anda menjadi maksimal Top 3 kurasi tajam dengan auto filter-relaxation.",
-    icon: FilmIcon,
-    accent: "bg-indigo-50 text-indigo-800 border-indigo-200/80",
-  },
-  {
-    id: "culinary",
-    seal: "食",
-    domain: "Kuliner & Pantangan",
-    name: "Kuliner Tiongkok Decider",
-    problemSolved: "Anti-Bingung & Proteksi Pantangan Keras",
-    description:
-      "Tombol keputusan instan yang mengunci keras pantangan (Tanpa Babi, Tanpa Seafood, Tidak Pedas, Vegetarian) agar menu berisiko tidak pernah bocor.",
-    icon: UtensilsIcon,
-    accent: "bg-emerald-50 text-emerald-800 border-emerald-200/80",
-  },
-  {
-    id: "shopping",
-    seal: "购",
-    domain: "Belanja & Audit Produk",
-    name: "Shopping Advisor",
-    problemSolved: "Budget Bundler & Anti-Trap Deal Auditor",
-    description:
-      "Rakit paket terbaik di bawah budget maksimal dan audit kredibilitas produk secara deterministik berdasarkan rating, ulasan, dan kewajaran diskon.",
-    icon: ShoppingBagIcon,
-    accent: "bg-orange-50 text-orange-800 border-orange-200/80",
+      "Dari latihan ujian dan bedah karakter hingga memilih tontonan, kuliner sesuai pantangan, dan belanja sesuai anggaran.",
   },
 ];
 
+const CAPABILITIES: {
+  id: StudioTabId;
+  title: string;
+  problem: string;
+  icon: typeof BookOpen;
+}[] = [
+  {
+    id: "hsk",
+    title: "HSK Quiz & Ujian",
+    problem:
+      "Sesi Latihan, Kuis, dan Ujian ber-timer dengan Pinyin terkunci OFF serta pelacakan kata lemah per akun.",
+    icon: BookOpen,
+  },
+  {
+    id: "hanzi",
+    title: "Hanzi Stroke",
+    problem:
+      "Bedah radikal, dekomposisi IDS, kotak kaligrafi Mi Zi Ge, serta matriks pembanding karakter mirip.",
+    icon: PenTool,
+  },
+  {
+    id: "translator",
+    title: "Sentence Translator",
+    problem:
+      "Terjemahan dua kolom sesuai lawan bicara (teman, dosen/atasan, umum) beserta catatan kesopanan dan tata bahasa.",
+    icon: Languages,
+  },
+  {
+    id: "drama",
+    title: "Drama & Film",
+    problem:
+      "Matchmaker anti-scroll berdasarkan sisa waktu luang dan mood dengan relaksasi filter otomatis.",
+    icon: Film,
+  },
+  {
+    id: "culinary",
+    title: "Kuliner Tiongkok",
+    problem:
+      "Pengambil keputusan menu harian yang mengunci keras pantangan Tanpa Babi, Seafood, Tidak Pedas, atau Vegetarian.",
+    icon: UtensilsCrossed,
+  },
+  {
+    id: "shopping",
+    title: "Shopping Advisor",
+    problem:
+      "Perakit paket di bawah budget maksimal dengan audit keaslian diskon dan kualitas produk.",
+    icon: ShoppingBag,
+  },
+];
+
+const HSK_DEMO_OPTIONS = [
+  { key: "1", label: "Bagaimana ini?", selected: true },
+  { key: "2", label: "Sangat cepat", selected: false },
+  { key: "3", label: "Terlalu mahal", selected: false },
+  { key: "4", label: "Sudah selesai", selected: false },
+] as const;
+
+const SHOWCASE_FEATURES: {
+  title: string;
+  icon: typeof PenTool;
+  description: ReactNode;
+}[] = [
+  {
+    title: "Hanzi Mi Zi Ge",
+    icon: PenTool,
+    description: (
+      <>
+        Bandingkan{" "}
+        <span className="font-hanzi-body font-semibold text-[var(--text-primary)]">
+          大 · 太 · 犬
+        </span>{" "}
+        &amp; urutan goresan.
+      </>
+    ),
+  },
+  {
+    title: "Meal Decider",
+    icon: UtensilsCrossed,
+    description: "Pantangan keras terkunci (No Pork / No Spicy).",
+  },
+  {
+    title: "Deal Auditor",
+    icon: ShoppingBag,
+    description: "Rakit paket pas budget & deteksi diskon semu.",
+  },
+];
+
+function HeroEditorialBackdrop() {
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-[var(--bg-shell)]">
+      {/* Grid garis kaligrafi samar membentang penuh 100% */}
+      <div className="hero-editorial-grid absolute inset-0 opacity-35 dark:opacity-30" />
+
+      {/* Lapisan warna cair interaktif oil-on-water (30 FPS + auto-pause) */}
+      <FluidAuroraCanvas intensity="hero" />
+
+      {/* Watermark aksara besar hanzi sebagai aksen tipografi arsitektural */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[2] flex select-none items-center justify-center overflow-hidden"
+      >
+        <span className="font-hanzi-display select-none whitespace-nowrap text-[clamp(240px,36vw,560px)] font-bold leading-none tracking-[0.06em] text-[#141413]/[0.11] dark:text-[#FAF9F6]/[0.12]">
+          汉通
+        </span>
+      </div>
+    </div>
+  );
+}
+
+const StudioShowcaseMockup = memo(function StudioShowcaseMockup() {
+  return (
+    <div className="relative flex h-full w-full flex-col text-[var(--text-primary)]">
+      {/* Lapisan 1: Bingkai Window Luar macOS (muncul mulus saat progress 0.18 -> 0.62) */}
+      <div
+        aria-hidden="true"
+        className="hero-shell-layer pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] shadow-2xl"
+      >
+        <div className="flex h-11 items-center gap-2.5 border-b border-[var(--border-soft)] bg-[var(--bg-shell)]/90 px-4 lg:px-5">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-rose-400/85" />
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-400/85" />
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/85" />
+          </div>
+          <span className="truncate whitespace-nowrap text-xs font-semibold text-[var(--text-secondary)]">
+            HanTong
+          </span>
+        </div>
+      </div>
+
+      {/* Stage Grid 3 Kotak Mandiri (ukuran statis untuk 0 reflow) */}
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col pt-11">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 md:grid-cols-12 lg:p-5">
+          {/* Kolom Kiri (7 Kolom): Kotak 1 (Atas) + Kotak 3 (Bawah) */}
+          <div className="flex min-h-0 flex-col gap-3.5 md:col-span-7">
+            {/* Lapisan 2 — Kotak 1: Fokus Tunggal Awal HSK 3.0 */}
+            <div
+              data-hero-card="1"
+              className="hero-card-1 relative z-20 flex min-h-0 flex-1 flex-col justify-between rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] p-4 lg:p-5"
+            >
+              {/* Bayangan mengambang saat progress=0 yang memudar ketika bingkai shell muncul */}
+              <div
+                aria-hidden="true"
+                className="hero-card-1-shadow pointer-events-none absolute inset-0 -z-10 rounded-2xl shadow-[0_24px_54px_-16px_rgba(24,24,27,0.22),0_4px_16px_-4px_rgba(24,24,27,0.08)] dark:shadow-[0_28px_60px_-14px_rgba(0,0,0,0.72)]"
+              />
+
+              <div className="flex flex-1 flex-col items-center justify-center py-3 text-center">
+                <p className="font-hanzi-display text-4xl font-bold leading-none tracking-tight text-[var(--text-primary)] lg:text-5xl">
+                  怎么办
+                </p>
+                <p className="mt-2.5 text-xs font-medium text-[var(--text-muted)]">
+                  Pilih arti yang paling tepat
+                </p>
+              </div>
+
+              <div className="grid shrink-0 grid-cols-2 gap-2">
+                {HSK_DEMO_OPTIONS.map((opt) => (
+                  <div
+                    key={opt.key}
+                    className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] sm:gap-2 sm:px-3 sm:text-xs ${
+                      opt.selected
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--text-primary)]"
+                        : "border-[var(--border-soft)] bg-[var(--bg-subtle)]/55 font-medium text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    <kbd className="font-mono-nums shrink-0 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-primary)]">
+                      {opt.key}
+                    </kbd>
+                    <span className="whitespace-nowrap">{opt.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Lapisan 4 — Kotak 3: Bedah Hanzi Mi Zi Ge (muncul di bawah Kotak 1) */}
+            <div className="hero-card-3 relative z-10 shrink-0 rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] px-4 py-3">
+              <div className="flex items-center gap-3.5">
+                <div className="mizige-box flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-[var(--border-strong)] lg:h-14 lg:w-14">
+                  <span className="font-hanzi-display text-2xl font-bold leading-none text-[var(--text-primary)]">
+                    怎
+                  </span>
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[var(--text-primary)]">
+                      Bedah Hanzi Mi Zi Ge
+                    </span>
+                    <span className="font-mono-nums whitespace-nowrap text-[11px] font-semibold text-[var(--accent)]">
+                      9 goresan
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Radikal:{" "}
+                    <strong className="font-hanzi-body text-[var(--text-primary)]">
+                      心
+                    </strong>{" "}
+                    &bull; IDS: ⿱乍心
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {["1. 丿", "2. 一", "3. 丨", "4. 一"].map((stroke) => (
+                      <span
+                        key={stroke}
+                        className="font-mono-nums font-hanzi-body whitespace-nowrap rounded-lg bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)]"
+                      >
+                        {stroke}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Kolom Kanan (5 Kolom): Lapisan 3 — Kotak 2 Pratinjau Modul Studio */}
+          <div className="hidden min-h-0 flex-col md:col-span-5 md:flex">
+            <div className="hero-card-2 relative z-10 flex h-full min-h-0 flex-col rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] p-4">
+              <div className="grid min-h-0 flex-1 grid-rows-3 gap-2.5">
+                {SHOWCASE_FEATURES.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <div
+                      key={item.title}
+                      className="flex items-center gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)]/45 px-3 py-2.5 lg:px-3.5"
+                    >
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-soft)] bg-[var(--bg-canvas)] text-[var(--accent)]">
+                        <Icon className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="text-[13px] font-bold leading-snug text-[var(--text-primary)]">
+                          {item.title}
+                        </h4>
+                        <p className="mt-0.5 text-xs leading-snug text-[var(--text-secondary)]">
+                          {item.description}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
+
 export default function LandingPage() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [healthOffline, setHealthOffline] = useState<boolean>(false);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [isScrolled, setIsScrolled] = useState<boolean>(false);
+  const scrolledRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const next = window.scrollY >= 24;
+      if (next !== scrolledRef.current) {
+        scrolledRef.current = next;
+        setIsScrolled(next);
+      }
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
 
-    getHealth()
-      .then((res) => {
-        if (active) {
-          setHealth(res);
-          setHealthOffline(false);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setHealthOffline(true);
-        }
-      });
-
     if (hasToken()) {
-      getMe()
+      getMe({ silent: true })
         .then(() => {
           if (active) setIsAuthenticated(true);
         })
@@ -135,272 +334,239 @@ export default function LandingPage() {
     };
   }, []);
 
+  const primaryHref = isAuthenticated ? "/studio" : "/login";
+
   return (
-    <div className="min-h-screen bg-[#FAFAF8] text-zinc-900">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-[#FAFAF8]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <Link href="/" className="flex items-center gap-2.5">
-            <BrandSeal size="md" />
-            <div>
-              <span className="text-base font-bold tracking-tight text-zinc-900">
-                HanTong AI
-              </span>
-              <span className="hidden text-xs text-stone-500 sm:block">
-                Interactive Mandarin &amp; Decision Studio
-              </span>
-            </div>
-          </Link>
+    <div className="min-h-screen bg-[var(--bg-shell)] text-[var(--text-primary)]">
+      {/* Floating Glass Navbar tanpa garis pemisah (transparan penuh di puncak layar) */}
+      <header
+        className={`fixed inset-x-0 top-0 z-50 transition-[background-color] duration-200 ${
+          isScrolled
+            ? "bg-white/85 backdrop-blur-md dark:bg-[#17171A]/85"
+            : "bg-transparent"
+        }`}
+      >
+        {isScrolled && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 -bottom-4 h-4 bg-gradient-to-b from-white/25 to-transparent dark:from-[#17171A]/30"
+          />
+        )}
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-6 lg:px-10">
+          <TransitionLink href="/" className="flex items-center">
+            <HanTongLogo size="sm" showWordmark />
+          </TransitionLink>
 
-          <div className="flex items-center gap-2 sm:gap-3">
-            {health ? (
-              <span className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-800 md:inline-flex">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                <span>
-                  {health.llm?.provider || "llm"} &bull;{" "}
-                  {health.database?.status === "connected" ? "SQLite siap" : "degraded"}
-                </span>
-              </span>
-            ) : healthOffline ? (
-              <span className="hidden items-center gap-1.5 rounded-full border border-stone-200 bg-white px-2.5 py-1 text-[11px] text-stone-500 md:inline-flex">
-                <span className="h-1.5 w-1.5 rounded-full bg-stone-400" />
-                <span>Server lokal standby</span>
-              </span>
-            ) : null}
+          <div className="flex items-center gap-2">
+            <ThemeToggle compact />
 
-            {isAuthenticated ? (
-              <Link
-                href="/studio"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-red-800"
+            {!isAuthenticated && (
+              <TransitionLink
+                href="/login"
+                className="inline-flex h-9 items-center justify-center rounded-xl border border-transparent px-3.5 text-sm font-medium text-[var(--text-secondary)] transition-[background-color,border-color,color] duration-200 hover:border-[var(--border-soft)] hover:bg-[var(--bg-canvas)]/80 hover:text-[var(--text-primary)]"
               >
-                <span>Buka Studio</span>
-                <ArrowRightIcon className="h-3.5 w-3.5" />
-              </Link>
-            ) : (
-              <>
-                <Link
-                  href="/login"
-                  className="rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-800 transition hover:bg-stone-100"
-                >
-                  Masuk
-                </Link>
-                <Link
-                  href="/register"
-                  className="rounded-xl bg-[#B91C1C] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-red-800"
-                >
-                  Daftar Gratis
-                </Link>
-              </>
+                Masuk
+              </TransitionLink>
             )}
+
+            <InteractiveHoverButton
+              text="Buka Studio"
+              href={primaryHref}
+              size="sm"
+            />
           </div>
         </div>
       </header>
 
-      <main>
-        {/* Hero Section */}
-        <section className="mx-auto max-w-6xl px-4 pt-12 pb-10 sm:px-6 sm:pt-16 sm:pb-14">
-          <div className="grid items-center gap-10 lg:grid-cols-12">
-            <div className="lg:col-span-7">
-              <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white px-3 py-1 text-xs font-medium text-stone-700 shadow-sm">
-                <SparklesIcon className="h-3.5 w-3.5 text-[#B91C1C]" />
-                <span>6-Module Interactive Problem-Solving Studio &bull; Zero-Chat UI</span>
-              </div>
+      {/* Section 1: Cinematic Scroll-Expansion Hero + Section 2 Children */}
+      <ScrollExpandMedia
+        mediaType="custom"
+        title="HanTong Interactive Studio"
+        subtitle="Ruang kerja pintar untuk belajar Mandarin, bedah aksara, dan keputusan harian."
+        scrollToExpand="Scroll untuk membuka Studio ↓"
+        customBackground={<HeroEditorialBackdrop />}
+        customMedia={<StudioShowcaseMockup />}
+      >
+        <div className="relative">
+          {/* Lanjutan grid garis kaligrafi sangat samar yang memudar halus sebelum footer */}
+          <div
+            aria-hidden="true"
+            className="hero-editorial-grid pointer-events-none absolute inset-0 opacity-[0.12] dark:opacity-[0.10]"
+            style={{
+              maskImage:
+                "linear-gradient(to bottom, transparent 0%, black 8%, black 85%, transparent 100%)",
+              WebkitMaskImage:
+                "linear-gradient(to bottom, transparent 0%, black 8%, black 85%, transparent 100%)",
+            }}
+          />
 
-              <h1 className="text-3xl font-bold leading-[1.18] tracking-tight text-zinc-900 sm:text-4xl lg:text-[42px]">
-                Studio Interaktif Mandarin &amp;{" "}
-                <span className="text-[#B91C1C]">Pengambilan Keputusan Cerdas</span>
-              </h1>
+          <div className="relative z-10 mx-auto max-w-[1280px] space-y-20 px-5 pt-28 pb-20 sm:px-8 md:pt-40">
+            {/* Blok 3 Pilar Utama */}
+            <section className="space-y-8">
+              <ScrollLinkedReveal index={0} className="max-w-2xl">
+                <h2 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+                  Dirancang untuk Fokus &amp; Keputusan Nyata
+                </h2>
+                <p className="mt-2.5 text-[15px] leading-relaxed text-[var(--text-secondary)] lg:text-base">
+                  Setiap alat dibangun untuk memberi jawaban yang jelas, cepat,
+                  dan langsung bisa dipakai.
+                </p>
+              </ScrollLinkedReveal>
 
-              <p className="mt-4 max-w-2xl text-base leading-relaxed text-stone-600">
-                Bukan sekadar kotak chat generik. HanTong AI menghadirkan 6 alat kerja
-                terstruktur berbasis SQLite FTS5 &amp; AI: ujian HSK terukur, pembanding
-                aksara mirip, penerjemah konteks sosial, kurator drama, pengambil
-                keputusan kuliner aman pantangan, dan auditor belanja sesuai budget.
-              </p>
-
-              <div className="mt-7 flex flex-wrap items-center gap-3">
-                {isAuthenticated ? (
-                  <Link
-                    href="/studio"
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#B91C1C] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-red-800"
-                  >
-                    <span>Masuk ke Interactive Studio</span>
-                    <ArrowRightIcon className="h-4 w-4" />
-                  </Link>
-                ) : (
-                  <>
-                    <Link
-                      href="/login"
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#B91C1C] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-red-800"
+              <ScrollLinkedReveal index={1}>
+                <div className="relative">
+                  <SpotlightBentoGrid columnsClassName="lg:grid-cols-3">
+                    {DIFFERENTIATORS.map((diff) => {
+                      const Icon = diff.icon;
+                      return (
+                        <div
+                          key={diff.title}
+                          className="relative bg-[var(--bg-canvas)]"
+                        >
+                          <div className="h-full p-7 lg:p-8">
+                            <Icon className="h-5 w-5 text-[var(--accent)]" />
+                            <h3 className="mt-4 text-lg font-bold text-[var(--text-primary)]">
+                              {diff.title}
+                            </h3>
+                            <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                              {diff.description}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </SpotlightBentoGrid>
+                  {["left-1/3", "left-2/3"].map((posClass) => (
+                    <svg
+                      key={posClass}
+                      aria-hidden="true"
+                      viewBox="0 0 9 9"
+                      className={`pointer-events-none absolute top-0 z-20 hidden h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 text-[var(--border-strong)] lg:block ${posClass}`}
                     >
-                      <span>Buka Studio Sekarang</span>
-                      <ArrowRightIcon className="h-4 w-4" />
-                    </Link>
-                    <Link
-                      href="/register"
-                      className="inline-flex items-center gap-2 rounded-xl border border-stone-300 bg-white px-5 py-3 text-sm font-semibold text-zinc-800 transition hover:bg-stone-100"
+                      <path
+                        d="M4.5 0V9M0 4.5H9"
+                        stroke="currentColor"
+                        strokeWidth="1.2"
+                      />
+                    </svg>
+                  ))}
+                </div>
+              </ScrollLinkedReveal>
+            </section>
+
+            {/* Grid 6 Modul Sejajar — Unified Hairline Bento */}
+            <section id="kapabilitas" className="space-y-8">
+              <ScrollLinkedReveal index={0}>
+                <h2 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+                  Satu Workspace Presisi untuk Bahasa &amp; Keputusan Harian
+                </h2>
+              </ScrollLinkedReveal>
+
+              <ScrollLinkedReveal index={1}>
+                <div className="relative">
+                  <SpotlightBentoGrid columnsClassName="sm:grid-cols-2 lg:grid-cols-3">
+                    {CAPABILITIES.map((cap) => {
+                      const Icon = cap.icon;
+                      return (
+                        <div
+                          key={cap.id}
+                          className="relative bg-[var(--bg-canvas)]"
+                        >
+                          <TransitionLink
+                            href={
+                              isAuthenticated
+                                ? `/studio?tab=${cap.id}`
+                                : "/login"
+                            }
+                            className="group flex h-full flex-col justify-between p-7 lg:p-8"
+                          >
+                            <div>
+                              <Icon className="h-5 w-5 text-[var(--accent)] transition-transform duration-200 group-hover:scale-105" />
+                              <h3 className="mt-4 text-lg font-bold text-[var(--text-primary)] transition-colors duration-200 group-hover:text-[var(--accent)]">
+                                {cap.title}
+                              </h3>
+                              <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                                {cap.problem}
+                              </p>
+                            </div>
+
+                            <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--text-muted)] transition-colors duration-200 group-hover:text-[var(--accent)]">
+                              <span>Buka modul</span>
+                              <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+                            </span>
+                          </TransitionLink>
+                        </div>
+                      );
+                    })}
+                  </SpotlightBentoGrid>
+                  {["left-1/3", "left-2/3"].map((posClass) => (
+                    <svg
+                      key={posClass}
+                      aria-hidden="true"
+                      viewBox="0 0 9 9"
+                      className={`pointer-events-none absolute top-1/2 z-20 hidden h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 text-[var(--text-muted)] lg:block ${posClass}`}
                     >
-                      <span>Daftar Akun Baru</span>
-                    </Link>
-                  </>
-                )}
-              </div>
-
-              <div className="mt-7 flex flex-wrap items-center gap-5 text-xs text-stone-500">
-                <span className="inline-flex items-center gap-1.5">
-                  <DatabaseIcon className="h-4 w-4 text-emerald-700" />
-                  11.000 Kosakata HSK + 9.512 Hanzi Terverifikasi SQLite
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <ShieldIcon className="h-4 w-4 text-[#B91C1C]" />
-                  Strict Domain Guardrail &amp; Progres Belajar Terproteksi JWT
-                </span>
-              </div>
-            </div>
-
-            {/* Structured Studio Preview Card (Zero-Chat Narrative) */}
-            <div className="lg:col-span-5">
-              <div className="space-y-3 rounded-2xl border border-stone-200/90 bg-white p-5 shadow-sm">
-                <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-                  <span className="text-xs font-bold text-zinc-900">
-                    Pratinjau Alur Studio Terstruktur
-                  </span>
-                  <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                    6 Modul Sejajar
-                  </span>
+                      <path
+                        d="M4.5 0V9M0 4.5H9"
+                        stroke="currentColor"
+                        strokeWidth="1.2"
+                      />
+                    </svg>
+                  ))}
                 </div>
+              </ScrollLinkedReveal>
+            </section>
 
-                {/* Widget Preview 1: Hanzi Compare */}
-                <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-3.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-bold text-[#B91C1C]">
-                      Hanzi Disambiguator
-                    </span>
-                    <span className="font-mono text-stone-500">大 vs 太 vs 犬</span>
-                  </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2 text-center">
-                    {[
-                      { ch: "大", py: "dà", str: "3 goresan" },
-                      { ch: "太", py: "tài", str: "4 goresan" },
-                      { ch: "犬", py: "quǎn", str: "4 goresan" },
-                    ].map((c) => (
-                      <div
-                        key={c.ch}
-                        className="mizige-box rounded-lg border border-stone-200 py-2"
-                      >
-                        <p className="font-cjk text-xl font-bold text-zinc-900">
-                          {c.ch}
-                        </p>
-                        <p className="font-mono text-[10px] text-[#B91C1C]">
-                          {c.py}
-                        </p>
-                        <p className="text-[10px] text-stone-500">{c.str}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Widget Preview 2: Pantangan Guard + Shopping Audit */}
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-[11px]">
-                    <p className="inline-flex items-center gap-1 font-bold text-emerald-900">
-                      <ShieldIcon className="h-3.5 w-3.5" />
-                      <span>Pantangan Guard</span>
-                    </p>
-                    <p className="mt-1 text-stone-700">
-                      Tanpa Babi &amp; Tidak Pedas terkunci keras 100% di server.
-                    </p>
-                  </div>
-
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-[11px]">
-                    <p className="inline-flex items-center gap-1 font-bold text-amber-950">
-                      <CheckCircleIcon className="h-3.5 w-3.5 text-emerald-700" />
-                      <span>Trust Audit 88/100</span>
-                    </p>
-                    <p className="mt-1 text-stone-700">
-                      Bundle 2 produk ¥107 &le; ¥120 (Sisa ¥13).
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Bento Grid 6 Interactive Studio Modules */}
-        <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
-          <div className="mb-7 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#B91C1C]">
-                6 Modul Workspace
-              </p>
-              <h2 className="mt-1 text-2xl font-bold tracking-tight text-zinc-900">
-                Pemecahan Masalah Spesifik di Setiap Tab
-              </h2>
-            </div>
-            <p className="max-w-md text-xs leading-relaxed text-stone-500">
-              Setiap modul bekerja sesuai fungsinya secara murni dan dapat melakukan
-              estafet langsung ke <strong className="text-zinc-800">Hanzi Stroke Lab</strong>{" "}
-              saat diperlukan.
-            </p>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {STUDIO_MODULES.map((mod) => {
-              const Icon = mod.icon;
-              const targetHref = isAuthenticated ? `/studio?tab=${mod.id}` : "/login";
-              return (
-                <Link
-                  key={mod.id}
-                  href={targetHref}
-                  className="group relative flex flex-col justify-between rounded-2xl border border-stone-200/90 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-red-200 hover:shadow-md"
-                >
-                  <div>
-                    <div className="mb-4 flex items-start justify-between">
-                      <span
-                        className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border ${mod.accent}`}
-                      >
-                        <Icon className="h-5 w-5" />
-                      </span>
-                      <span className="font-cjk select-none text-2xl font-bold text-stone-200 transition group-hover:text-red-200">
-                        {mod.seal}
-                      </span>
+            {/* Final CTA Banner */}
+            <section>
+              <ScrollLinkedReveal index={0} isBottomEdge bottomMargin="-12%">
+                <SpotlightCard variant="elevated" className="p-8 lg:p-10">
+                  <div className="flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
+                    <div className="max-w-2xl">
+                      <h2 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+                        Coba Langsung dengan Akun Demo
+                      </h2>
+                      <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
+                        Masuk menggunakan akun{" "}
+                        <span className="font-mono-nums font-semibold text-[var(--text-primary)]">
+                          demo@hantong.ai
+                        </span>{" "}
+                        atau buat akun baru untuk menyimpan riwayat sesi ujian
+                        HSK dan daftar kata lemah secara persisten.
+                      </p>
                     </div>
 
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                      {mod.domain}
-                    </p>
-                    <h3 className="mt-1 text-base font-bold text-zinc-900">
-                      {mod.name}
-                    </h3>
-                    <p className="mt-1 text-[11px] font-semibold text-[#B91C1C]">
-                      {mod.problemSolved}
-                    </p>
-                    <p className="mt-2 text-xs leading-relaxed text-stone-600">
-                      {mod.description}
-                    </p>
+                    <InteractiveHoverButton
+                      text="Masuk ke HanTong Studio"
+                      href={primaryHref}
+                      size="lg"
+                      className="shrink-0"
+                    />
                   </div>
-
-                  <div className="mt-4 flex items-center justify-between border-t border-stone-100 pt-3 text-xs font-semibold text-zinc-800 group-hover:text-[#B91C1C]">
-                    <span>Buka Modul</span>
-                    <ArrowRightIcon className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                  </div>
-                </Link>
-              );
-            })}
+                </SpotlightCard>
+              </ScrollLinkedReveal>
+            </section>
           </div>
-        </section>
-      </main>
-
-      {/* Minimalist Footer */}
-      <footer className="mt-8 border-t border-stone-200/80 bg-white/70">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-6 text-xs text-stone-500 sm:flex-row sm:px-6">
-          <p className="font-medium text-zinc-800">
-            HanTong AI &mdash; Interactive Mandarin &amp; Decision Studio
-          </p>
-          <p>FastAPI &bull; SQLite FTS5 &bull; Strict Domain Guardrail &bull; Next.js 15</p>
         </div>
-      </footer>
+
+        {/* Minimalist 1-Line Footer */}
+        <footer className="border-t border-[var(--border-soft)] bg-[var(--bg-canvas)]">
+          <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3 px-5 py-6 text-sm text-[var(--text-muted)] sm:px-8">
+            <div className="flex items-center gap-3">
+              <HanTongLogo size="sm" showWordmark />
+              <span
+                aria-hidden="true"
+                className="hidden text-[var(--border-strong)] sm:inline"
+              >
+                &mdash;
+              </span>
+              <p className="font-medium text-[var(--text-secondary)]">
+                Interactive Mandarin &amp; Decision Studio
+              </p>
+            </div>
+          </div>
+        </footer>
+      </ScrollExpandMedia>
     </div>
   );
 }

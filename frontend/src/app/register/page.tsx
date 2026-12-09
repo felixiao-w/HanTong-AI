@@ -1,55 +1,54 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
 import { FormEvent, useEffect, useState } from "react";
+import { AuthShell } from "@/components/auth/AuthShell";
+import { ArrowRightIcon, EyeIcon, EyeOffIcon } from "@/components/Icons";
+import { StatefulActionButton } from "@/components/ui/stateful-action-button";
 import {
-  ArrowRightIcon,
-  BrandSeal,
-  EyeIcon,
-  EyeOffIcon,
-} from "@/components/Icons";
+  TransitionLink,
+  useMorphRouter,
+} from "@/components/ui/transition-link";
 import { ApiError, getMe, registerUser } from "@/lib/api";
 import { clearToken, hasToken, setToken } from "@/lib/auth";
+import { staggerContainerVariants, staggerItemVariants } from "@/lib/motion";
 
 export default function RegisterPage() {
-  const router = useRouter();
+  const morphRouter = useMorphRouter();
   const [name, setName] = useState<string>("");
   const [email, setEmail] = useState<string>("");
   const [password, setPassword] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(true);
+  const [isSuccess, setIsSuccess] = useState<boolean>(false);
 
   useEffect(() => {
     let active = true;
     if (!hasToken()) {
-      setIsCheckingAuth(false);
       return;
     }
 
-    getMe()
+    getMe({ silent: true })
       .then(() => {
         if (active) {
-          router.replace("/studio");
+          morphRouter.replace("/studio");
         }
       })
       .catch(() => {
         clearToken();
-        if (active) {
-          setIsCheckingAuth(false);
-        }
       });
 
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [morphRouter]);
 
-  async function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const formEl = e.currentTarget;
     setErrorMsg("");
+    setIsSuccess(false);
 
     const trimmedName = name.trim();
     const trimmedEmail = email.trim();
@@ -75,8 +74,10 @@ export default function RegisterPage() {
         password,
       });
       setToken(res.access_token);
-      router.replace("/studio");
+      setIsSuccess(true);
+      morphRouter.replace("/studio", formEl);
     } catch (err) {
+      setIsSuccess(false);
       if (err instanceof ApiError) {
         setErrorMsg(err.message);
       } else {
@@ -87,160 +88,148 @@ export default function RegisterPage() {
     }
   }
 
-  if (isCheckingAuth) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FAFAF8] px-4">
-        <div className="w-full max-w-md space-y-4 rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
-          <div className="mx-auto h-10 w-36 animate-pulse rounded-lg bg-stone-100" />
-          <div className="h-10 animate-pulse rounded-xl bg-stone-100" />
-          <div className="h-10 animate-pulse rounded-xl bg-stone-100" />
-          <div className="h-10 animate-pulse rounded-xl bg-stone-100" />
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[#FAFAF8] px-4 py-10">
-      <Link
-        href="/"
-        className="mb-6 flex items-center gap-2.5 rounded-xl px-2 py-1 transition hover:opacity-85"
-      >
-        <BrandSeal size="md" />
-        <div>
-          <p className="text-base font-bold tracking-tight text-zinc-900">
-            HanTong AI
-          </p>
-          <p className="text-[11px] text-stone-500">
-            Interactive Mandarin &amp; Decision Studio
-          </p>
-        </div>
-      </Link>
-
-      <div className="w-full max-w-md rounded-2xl border border-stone-200/90 bg-white p-6 shadow-sm sm:p-8">
-        <div className="mb-6">
-          <h1 className="text-xl font-bold tracking-tight text-zinc-900">
-            Buat Akun Baru
-          </h1>
-          <p className="mt-1 text-xs text-stone-500">
-            Simpan seluruh progres HSK, kata lemah, dan akses 6 modul studio
-            interaktif secara terproteksi.
-          </p>
-        </div>
-
+    <AuthShell
+      mode="register"
+      heading="Buat Akun Baru"
+      subheading="Simpan progres HSK, daftar kata lemah, dan akses 6 modul studio secara terproteksi."
+    >
+      <AnimatePresence mode="wait">
         {errorMsg && (
-          <div
+          <motion.div
+            key="register-error"
             role="alert"
-            className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs leading-relaxed text-red-800"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18 }}
+            className="mb-5 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-sm leading-relaxed text-[var(--danger-text)]"
           >
             {errorMsg}
-          </div>
+          </motion.div>
         )}
+      </AnimatePresence>
 
-        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-          <div>
-            <label
-              htmlFor="register-name"
-              className="mb-1.5 block text-xs font-semibold text-zinc-800"
-            >
-              Nama Lengkap
-            </label>
-            <input
-              id="register-name"
-              type="text"
-              autoComplete="name"
-              required
-              minLength={2}
-              maxLength={80}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Contoh: Budi Santoso"
-              disabled={isSubmitting}
-              className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 outline-none transition placeholder:text-stone-400 focus:border-[#B91C1C] focus:ring-2 focus:ring-red-100 disabled:bg-stone-50"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="register-email"
-              className="mb-1.5 block text-xs font-semibold text-zinc-800"
-            >
-              Email
-            </label>
-            <input
-              id="register-email"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="nama@email.com"
-              disabled={isSubmitting}
-              className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 outline-none transition placeholder:text-stone-400 focus:border-[#B91C1C] focus:ring-2 focus:ring-red-100 disabled:bg-stone-50"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="register-password"
-              className="mb-1.5 block text-xs font-semibold text-zinc-800"
-            >
-              Password
-            </label>
-            <div className="relative">
-              <input
-                id="register-password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="new-password"
-                required
-                minLength={8}
-                maxLength={128}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimal 8 karakter"
-                disabled={isSubmitting}
-                className="w-full rounded-xl border border-stone-300 bg-white py-2.5 pr-10 pl-3.5 text-sm text-zinc-900 outline-none transition placeholder:text-stone-400 focus:border-[#B91C1C] focus:ring-2 focus:ring-red-100 disabled:bg-stone-50"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute inset-y-0 right-0 flex items-center px-3 text-stone-400 hover:text-zinc-700"
-                aria-label={
-                  showPassword ? "Sembunyikan password" : "Tampilkan password"
-                }
-              >
-                {showPassword ? (
-                  <EyeOffIcon className="h-4 w-4" />
-                ) : (
-                  <EyeIcon className="h-4 w-4" />
-                )}
-              </button>
-            </div>
-            <p className="mt-1 text-[11px] text-stone-400">
-              Gunakan minimal 8 karakter.
-            </p>
-          </div>
-
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#B91C1C] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60"
+      <motion.form
+        variants={staggerContainerVariants}
+        initial="hidden"
+        animate="visible"
+        onSubmit={handleSubmit}
+        className="space-y-4"
+        noValidate
+      >
+        <motion.div variants={staggerItemVariants}>
+          <label
+            htmlFor="register-name"
+            className="mb-2 block text-sm font-semibold text-[var(--text-primary)]"
           >
-            <span>{isSubmitting ? "Mendaftarkan..." : "Daftar & Masuk"}</span>
-            {!isSubmitting && <ArrowRightIcon className="h-4 w-4" />}
-          </button>
-        </form>
+            Nama Lengkap
+          </label>
+          <input
+            id="register-name"
+            type="text"
+            autoComplete="name"
+            required
+            minLength={2}
+            maxLength={80}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Contoh: Budi Santoso"
+            disabled={isSubmitting || isSuccess}
+            className="studio-input h-12 px-4 text-[15px]"
+          />
+        </motion.div>
 
-        <p className="mt-6 text-center text-xs text-stone-500">
+        <motion.div variants={staggerItemVariants}>
+          <label
+            htmlFor="register-email"
+            className="mb-2 block text-sm font-semibold text-[var(--text-primary)]"
+          >
+            Email
+          </label>
+          <input
+            id="register-email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="nama@email.com"
+            disabled={isSubmitting || isSuccess}
+            className="studio-input h-12 px-4 text-[15px]"
+          />
+        </motion.div>
+
+        <motion.div variants={staggerItemVariants}>
+          <label
+            htmlFor="register-password"
+            className="mb-2 block text-sm font-semibold text-[var(--text-primary)]"
+          >
+            Password
+          </label>
+          <div className="relative">
+            <input
+              id="register-password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="new-password"
+              required
+              minLength={8}
+              maxLength={128}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Minimal 8 karakter"
+              disabled={isSubmitting || isSuccess}
+              className="studio-input h-12 pr-11 pl-4 text-[15px]"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              className="absolute inset-y-0 right-0 flex items-center px-3.5 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+              aria-label={
+                showPassword ? "Sembunyikan password" : "Tampilkan password"
+              }
+            >
+              {showPassword ? (
+                <EyeOffIcon className="h-4 w-4" />
+              ) : (
+                <EyeIcon className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+          <p className="mt-1.5 text-xs text-[var(--text-muted)]">
+            Gunakan minimal 8 karakter.
+          </p>
+        </motion.div>
+
+        <motion.div variants={staggerItemVariants} className="pt-1">
+          <StatefulActionButton
+            type="submit"
+            variant="primary"
+            size="lg"
+            fullWidth
+            disabled={isSubmitting || isSuccess}
+            isLoading={isSubmitting}
+            isSuccess={isSuccess}
+            loadingText="Memverifikasi..."
+            successText="Berhasil"
+            icon={<ArrowRightIcon className="h-4 w-4" />}
+          >
+            Buat Akun
+          </StatefulActionButton>
+        </motion.div>
+      </motion.form>
+
+      <div className="mt-5 border-t border-[var(--border-soft)] pt-5">
+        <p className="text-center text-sm text-[var(--text-secondary)]">
           Sudah punya akun?{" "}
-          <Link
+          <TransitionLink
             href="/login"
-            className="font-semibold text-[#B91C1C] hover:underline"
+            className="font-semibold text-[var(--accent)] hover:underline"
           >
             Masuk di sini
-          </Link>
+          </TransitionLink>
         </p>
       </div>
-    </div>
+    </AuthShell>
   );
 }

@@ -1,17 +1,26 @@
 "use client";
 
+import { motion } from "framer-motion";
+import { PenTool } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { PenToolIcon, ScaleIcon, SparklesIcon } from "@/components/Icons";
 import {
-  PinyinToggle,
   StudioErrorBanner,
   StudioLoadingCard,
 } from "@/components/studio/StudioControls";
+import { SpotlightCard } from "@/components/ui/spotlight-card";
+import { StatefulActionButton } from "@/components/ui/stateful-action-button";
 import { analyzeHanziStudio, ApiError } from "@/lib/api";
+import {
+  PILL_SPRING,
+  resultContainerVariants,
+  resultUnfoldVariants,
+} from "@/lib/motion";
 import type { HanziAnalyzeResponse, HanziMode } from "@/types/api";
 
 interface HanziLabTabProps {
+  showPinyin: boolean;
   relayRequest: { chars: string; nonce: number } | null;
+  onRelayConsumed?: (nonce: number) => void;
   onUnauthorized: () => void;
 }
 
@@ -24,21 +33,23 @@ const ETYMOLOGY_OPTIONS = [
   { value: "pictographic", label: "Piktografis (象形)" },
 ];
 
-function getComplexityBadgeClass(complexity: string): string {
+function getComplexityClass(complexity: string): string {
   const low = (complexity || "").toLowerCase();
   if (low.includes("mudah")) {
-    return "border-emerald-200 bg-emerald-50 text-emerald-800";
+    return "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)]";
   }
   if (low.includes("sedang")) {
-    return "border-amber-200 bg-amber-50 text-amber-800";
+    return "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]";
   }
-  if (low.includes("sulit")) {
-    return "border-orange-200 bg-orange-50 text-orange-800";
-  }
-  return "border-red-200 bg-red-50 text-[#B91C1C]";
+  return "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)]";
 }
 
-export function HanziLabTab({ relayRequest, onUnauthorized }: HanziLabTabProps) {
+export function HanziLabTab({
+  showPinyin,
+  relayRequest,
+  onRelayConsumed,
+  onUnauthorized,
+}: HanziLabTabProps) {
   const [subMode, setSubMode] = useState<HanziMode>("inspect");
   const [characters, setCharacters] = useState<string>("麻婆豆腐");
   const [compareChars, setCompareChars] = useState<string>("大太犬");
@@ -46,23 +57,31 @@ export function HanziLabTab({ relayRequest, onUnauthorized }: HanziLabTabProps) 
   const [minStrokes, setMinStrokes] = useState<string>("");
   const [maxStrokes, setMaxStrokes] = useState<string>("8");
   const [etymologyType, setEtymologyType] = useState<string>("");
-  const [showPinyin, setShowPinyin] = useState<boolean>(true);
 
   const [result, setResult] = useState<HanziAnalyzeResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [justSucceeded, setJustSucceeded] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const lastHandledNonceRef = useRef<number>(0);
+  const successTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (successTimerRef.current !== null) {
+        window.clearTimeout(successTimerRef.current);
+      }
+    };
+  }, []);
 
   const runAnalysis = useCallback(
-    async (override?: {
-      mode?: HanziMode;
-      chars?: string;
-      rad?: string;
-      pinyin?: boolean;
-    }) => {
+    async (override?: { mode?: HanziMode; chars?: string; rad?: string }) => {
       const targetMode = override?.mode ?? subMode;
-      const targetPinyin = override?.pinyin ?? showPinyin;
 
+      if (successTimerRef.current !== null) {
+        window.clearTimeout(successTimerRef.current);
+        successTimerRef.current = null;
+      }
+      setJustSucceeded(false);
       setErrorMsg("");
       setIsLoading(true);
       try {
@@ -74,7 +93,8 @@ export function HanziLabTab({ relayRequest, onUnauthorized }: HanziLabTabProps) 
               : targetMode === "compare"
               ? override?.chars ?? compareChars
               : null,
-          radical: targetMode === "filter" ? (override?.rad ?? radical) || null : null,
+          radical:
+            targetMode === "filter" ? (override?.rad ?? radical) || null : null,
           min_strokes:
             targetMode === "filter" && minStrokes.trim()
               ? Number(minStrokes)
@@ -86,10 +106,16 @@ export function HanziLabTab({ relayRequest, onUnauthorized }: HanziLabTabProps) 
           etymology_type:
             targetMode === "filter" && etymologyType ? etymologyType : null,
           limit: 12,
-          show_pinyin: targetPinyin,
+          show_pinyin: showPinyin,
         });
         setResult(res);
+        setJustSucceeded(true);
+        successTimerRef.current = window.setTimeout(() => {
+          setJustSucceeded(false);
+          successTimerRef.current = null;
+        }, 1200);
       } catch (err) {
+        setJustSucceeded(false);
         if (err instanceof ApiError) {
           if (err.status === 401) {
             onUnauthorized();
@@ -116,7 +142,7 @@ export function HanziLabTab({ relayRequest, onUnauthorized }: HanziLabTabProps) 
     ]
   );
 
-  // Estafet Lintas-Modul: otomatis bedah karakter sekali per nonce estafet baru
+  // Estafet Lintas-Modul: eksekusi tepat 1x per nonce baru & bersihkan setelah dikonsumsi
   useEffect(() => {
     if (!relayRequest || !relayRequest.chars) {
       return;
@@ -127,8 +153,9 @@ export function HanziLabTab({ relayRequest, onUnauthorized }: HanziLabTabProps) 
     lastHandledNonceRef.current = relayRequest.nonce;
     setSubMode("inspect");
     setCharacters(relayRequest.chars);
+    onRelayConsumed?.(relayRequest.nonce);
     void runAnalysis({ mode: "inspect", chars: relayRequest.chars });
-  }, [relayRequest, runAnalysis]);
+  }, [relayRequest, runAnalysis, onRelayConsumed]);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -137,140 +164,121 @@ export function HanziLabTab({ relayRequest, onUnauthorized }: HanziLabTabProps) 
 
   return (
     <div className="space-y-6">
-      {/* Panel Kontrol Hanzi Lab */}
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-4">
-          <div>
-            <h2 className="text-lg font-bold tracking-tight text-zinc-900">
-              Hanzi Stroke &amp; Confusable Disambiguator Lab
-            </h2>
-            <p className="mt-0.5 text-xs text-stone-500">
-              Bedah urutan goresan, radikal, IDS, etimologi, dan pembeda karakter mirip dari 9.512 aksara SQLite.
-            </p>
+      {/* Control Strip dengan Spring Slider */}
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="studio-segmented">
+            {(
+              [
+                { id: "inspect", label: "Bedah" },
+                { id: "compare", label: "Bandingkan" },
+                { id: "filter", label: "Filter" },
+              ] as { id: HanziMode; label: string }[]
+            ).map((tab) => {
+              const active = subMode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSubMode(tab.id)}
+                  className={`relative h-10 rounded-xl px-4 text-sm font-semibold transition-colors ${
+                    active
+                      ? "text-[var(--text-primary)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {active && (
+                    <motion.div
+                      layoutId="hanzi-submode-pill"
+                      transition={PILL_SPRING}
+                      className="pointer-events-none absolute inset-0 rounded-xl bg-[var(--bg-canvas)] shadow-sm ring-1 ring-[var(--border-soft)]"
+                    />
+                  )}
+                  <span className="relative z-10">{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
-          <PinyinToggle checked={showPinyin} onChange={setShowPinyin} />
         </div>
 
-        {/* 3 Sub-mode */}
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setSubMode("inspect")}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
-              subMode === "inspect"
-                ? "border-[#B91C1C] bg-red-50 text-[#B91C1C]"
-                : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-50"
-            }`}
-          >
-            <PenToolIcon className="h-3.5 w-3.5" />
-            <span>Bedah Karakter</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSubMode("compare")}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
-              subMode === "compare"
-                ? "border-[#B91C1C] bg-red-50 text-[#B91C1C]"
-                : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-50"
-            }`}
-          >
-            <ScaleIcon className="h-3.5 w-3.5" />
-            <span>Bandingkan Hanzi Mirip</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSubMode("filter")}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
-              subMode === "filter"
-                ? "border-[#B91C1C] bg-red-50 text-[#B91C1C]"
-                : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-50"
-            }`}
-          >
-            <span>Jelajah Filter</span>
-          </button>
-        </div>
-
-        {/* Input sesuai sub-mode */}
-        {subMode === "inspect" && (
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <input
-              type="text"
-              value={characters}
-              onChange={(e) => setCharacters(e.target.value)}
-              placeholder="Masukkan 1 atau lebih karakter Hanzi, misal: 麻婆豆腐"
-              className="font-cjk flex-1 rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-base text-zinc-900 outline-none transition focus:border-[#B91C1C] focus:ring-2 focus:ring-red-100"
-            />
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="rounded-xl bg-[#B91C1C] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-800 disabled:opacity-60"
-            >
-              {isLoading ? "Membedah..." : "Bedah Karakter"}
-            </button>
-          </div>
-        )}
-
-        {subMode === "compare" && (
-          <div className="space-y-3">
-            <div className="flex flex-col gap-3 sm:flex-row">
+        {/* Hero Search Bar (Bedah & Bandingkan) */}
+        {subMode !== "filter" ? (
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] p-2 transition-colors focus-within:border-[var(--accent)] focus-within:bg-[var(--bg-canvas)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
               <input
                 type="text"
-                value={compareChars}
-                onChange={(e) => setCompareChars(e.target.value)}
-                placeholder="Masukkan 2–4 Hanzi mirip, misal: 大太犬"
-                className="font-cjk flex-1 rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-base text-zinc-900 outline-none transition focus:border-[#B91C1C] focus:ring-2 focus:ring-red-100"
+                value={subMode === "inspect" ? characters : compareChars}
+                onChange={(e) =>
+                  subMode === "inspect"
+                    ? setCharacters(e.target.value)
+                    : setCompareChars(e.target.value)
+                }
+                placeholder={
+                  subMode === "inspect"
+                    ? "Ketik satu atau beberapa karakter Hanzi, misal: 麻婆豆腐"
+                    : "Masukkan 2–4 karakter mirip untuk dibandingkan, misal: 大太犬"
+                }
+                className="font-hanzi-body h-12 w-full bg-transparent px-3.5 text-lg text-[var(--text-primary)] outline-none placeholder:font-sans placeholder:text-sm placeholder:text-[var(--text-muted)]"
               />
-              <button
+              <StatefulActionButton
                 type="submit"
-                disabled={isLoading}
-                className="rounded-xl bg-[#B91C1C] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-800 disabled:opacity-60"
+                variant="primary"
+                size="lg"
+                isLoading={isLoading}
+                isSuccess={justSucceeded}
+                loadingText="Membedah..."
+                successText="Selesai"
+                icon={<PenTool className="h-4 w-4" />}
+                className="shrink-0"
               >
-                {isLoading ? "Membandingkan..." : "Bandingkan"}
-              </button>
+                Analisis
+              </StatefulActionButton>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-medium text-stone-500">
-                Preset Mirip:
-              </span>
-              {COMPARE_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => {
-                    setCompareChars(preset);
-                    void runAnalysis({ mode: "compare", chars: preset });
-                  }}
-                  className="font-cjk rounded-lg border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-bold text-zinc-800 transition hover:border-red-200 hover:bg-red-50 hover:text-[#B91C1C]"
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
 
-        {subMode === "filter" && (
-          <div className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-4">
+            {subMode === "compare" && (
+              <p className="text-sm text-[var(--text-muted)]">
+                Coba bandingkan:{" "}
+                {COMPARE_PRESETS.map((preset, idx) => (
+                  <span key={preset}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCompareChars(preset);
+                        void runAnalysis({ mode: "compare", chars: preset });
+                      }}
+                      className="font-hanzi-body text-base font-semibold text-[var(--text-secondary)] underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--accent)]"
+                    >
+                      {preset}
+                    </button>
+                    {idx < COMPARE_PRESETS.length - 1 && (
+                      <span className="mx-2 text-[var(--text-muted)]">
+                        &middot;
+                      </span>
+                    )}
+                  </span>
+                ))}
+              </p>
+            )}
+          </div>
+        ) : (
+          /* Baris Filter Ringkas */
+          <div>
+            <SpotlightCard variant="surface" className="space-y-3 p-6">
+            <div className="grid gap-4 sm:grid-cols-5">
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-stone-600">
-                  Radikal (Bushou)
+                <label className="studio-micro-label mb-1.5 block">
+                  Radikal
                 </label>
                 <input
                   type="text"
                   value={radical}
                   onChange={(e) => setRadical(e.target.value)}
-                  placeholder="Misal: 氵"
-                  className="font-cjk w-full rounded-xl border border-stone-300 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-[#B91C1C]"
+                  placeholder="氵"
+                  className="studio-input font-hanzi-body h-11 px-3.5 text-base"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-stone-600">
+                <label className="studio-micro-label mb-1.5 block">
                   Min Goresan
                 </label>
                 <input
@@ -280,11 +288,11 @@ export function HanziLabTab({ relayRequest, onUnauthorized }: HanziLabTabProps) 
                   value={minStrokes}
                   onChange={(e) => setMinStrokes(e.target.value)}
                   placeholder="1"
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-[#B91C1C]"
+                  className="studio-input font-mono-nums h-11 px-3.5"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-stone-600">
+                <label className="studio-micro-label mb-1.5 block">
                   Max Goresan
                 </label>
                 <input
@@ -294,17 +302,17 @@ export function HanziLabTab({ relayRequest, onUnauthorized }: HanziLabTabProps) 
                   value={maxStrokes}
                   onChange={(e) => setMaxStrokes(e.target.value)}
                   placeholder="8"
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-[#B91C1C]"
+                  className="studio-input font-mono-nums h-11 px-3.5"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-stone-600">
-                  Tipe Etimologi
+                <label className="studio-micro-label mb-1.5 block">
+                  Etimologi
                 </label>
                 <select
                   value={etymologyType}
                   onChange={(e) => setEtymologyType(e.target.value)}
-                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-[#B91C1C]"
+                  className="studio-select h-11 w-full"
                 >
                   {ETYMOLOGY_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -313,80 +321,105 @@ export function HanziLabTab({ relayRequest, onUnauthorized }: HanziLabTabProps) 
                   ))}
                 </select>
               </div>
+              <div className="flex items-end">
+                <StatefulActionButton
+                  type="submit"
+                  variant="primary"
+                  size="md"
+                  fullWidth
+                  isLoading={isLoading}
+                  isSuccess={justSucceeded}
+                  loadingText="Membedah..."
+                  successText="Selesai"
+                >
+                  Terapkan
+                </StatefulActionButton>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-stone-500">Radikal Cepat:</span>
-                {RADICAL_PRESETS.map((rad) => (
+            <p className="text-sm text-[var(--text-muted)]">
+              Radikal populer:{" "}
+              {RADICAL_PRESETS.map((rad, idx) => (
+                <span key={rad}>
                   <button
-                    key={rad}
                     type="button"
                     onClick={() => setRadical(rad)}
-                    className={`font-cjk rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                    className={`font-hanzi-body text-base font-semibold transition-colors hover:text-[var(--accent)] ${
                       radical === rad
-                        ? "border-[#B91C1C] bg-red-50 text-[#B91C1C]"
-                        : "border-stone-200 bg-stone-50 text-zinc-700 hover:bg-white"
+                        ? "text-[var(--accent)] underline underline-offset-4"
+                        : "text-[var(--text-secondary)]"
                     }`}
                   >
                     {rad}
                   </button>
-                ))}
-              </div>
-
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="rounded-xl bg-[#B91C1C] px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-red-800 disabled:opacity-60"
-              >
-                {isLoading ? "Mencari..." : "Terapkan Filter"}
-              </button>
-            </div>
+                  {idx < RADICAL_PRESETS.length - 1 && (
+                    <span className="mx-2 text-[var(--text-muted)]">
+                      &middot;
+                    </span>
+                  )}
+                </span>
+              ))}
+            </p>
+            </SpotlightCard>
           </div>
         )}
       </form>
 
       <StudioErrorBanner message={errorMsg} onDismiss={() => setErrorMsg("")} />
 
-      {isLoading && (
+      {isLoading && !result && (
         <StudioLoadingCard title="Membedah struktur radikal & urutan goresan..." />
       )}
 
-      {/* Hasil Analisis Hanzi */}
-      {!isLoading && result && (
-        <div className="space-y-5">
-          {/* Ringkasan AI / Filter */}
+      {/* Hasil Analisis */}
+      {result && (
+        <motion.div
+          variants={resultContainerVariants}
+          initial="hidden"
+          animate="visible"
+          className={`space-y-6 transition-opacity duration-200 ${
+            isLoading ? "pointer-events-none opacity-60" : "opacity-100"
+          }`}
+        >
           {result.ai_summary && (
-            <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-              <div className="flex items-start gap-2.5">
-                <SparklesIcon className="mt-0.5 h-4 w-4 shrink-0 text-[#B91C1C]" />
-                <p className="text-xs leading-relaxed text-zinc-800">
+            <motion.div variants={resultUnfoldVariants}>
+              <SpotlightCard variant="inset" className="p-6">
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Ringkasan
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-[var(--text-primary)] lg:text-[15px]">
                   {result.ai_summary}
                 </p>
-              </div>
-            </div>
+              </SpotlightCard>
+            </motion.div>
           )}
 
-          {/* Matriks Perbandingan Hanzi Mirip */}
+          {/* Tabel Perbandingan (Mode Compare) */}
           {result.mode === "compare" && result.comparison_matrix && (
-            <div className="rounded-2xl border border-red-200/80 bg-white p-5 shadow-sm">
-              <h3 className="text-sm font-bold text-zinc-900">
-                Matriks Pembeda: {result.comparison_matrix.characters.join(" vs ")}
-              </h3>
+            <motion.div variants={resultUnfoldVariants}>
+              <SpotlightCard variant="elevated" className="p-6 lg:p-8">
+              <div className="border-b border-[var(--border-soft)] pb-4">
+                <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
+                  Perbandingan Karakter:{" "}
+                  <span className="font-hanzi-display text-xl text-[var(--accent)]">
+                    {result.comparison_matrix.characters.join(" · ")}
+                  </span>
+                </h3>
+              </div>
 
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full min-w-[480px] border-collapse text-left text-xs">
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[520px] border-collapse text-left text-sm">
                   <thead>
-                    <tr className="border-b border-stone-200 text-stone-500">
-                      <th className="py-2 pr-4 font-semibold">Aspek Pembeda</th>
+                    <tr className="border-b border-[var(--border-soft)] text-[var(--text-muted)]">
+                      <th className="py-3 pr-4 font-semibold">Dimensi</th>
                       {result.items.map((item) => (
                         <th
                           key={item.character}
-                          className="font-cjk py-2 px-3 text-base font-bold text-[#B91C1C]"
+                          className="font-hanzi-display px-4 py-3 text-2xl font-bold text-[var(--text-primary)]"
                         >
                           {item.character}
                           {showPinyin && (item.pinyin_raw || item.pinyin) && (
-                            <span className="ml-1.5 font-mono text-xs font-normal text-stone-500">
+                            <span className="font-mono-nums ml-2 text-sm font-normal text-[var(--accent)]">
                               ({item.pinyin_raw || item.pinyin})
                             </span>
                           )}
@@ -394,46 +427,58 @@ export function HanziLabTab({ relayRequest, onUnauthorized }: HanziLabTabProps) 
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-stone-100 text-zinc-800">
+                  <tbody className="divide-y divide-[var(--border-soft)] text-[var(--text-secondary)]">
                     <tr>
-                      <td className="py-2.5 pr-4 font-semibold text-stone-600">
+                      <td className="py-3 pr-4 font-medium text-[var(--text-primary)]">
                         Radikal
                       </td>
                       {result.items.map((item) => (
-                        <td key={`${item.character}-rad`} className="font-cjk px-3 py-2.5">
+                        <td
+                          key={`${item.character}-rad`}
+                          className="font-hanzi-body px-4 py-3 text-base"
+                        >
                           {item.radical || "-"}
                         </td>
                       ))}
                     </tr>
                     <tr>
-                      <td className="py-2.5 pr-4 font-semibold text-stone-600">
+                      <td className="py-3 pr-4 font-medium text-[var(--text-primary)]">
                         Jumlah Goresan
                       </td>
                       {result.items.map((item) => (
-                        <td key={`${item.character}-str`} className="px-3 py-2.5 font-semibold">
-                          {item.stroke_count} goresan
+                        <td
+                          key={`${item.character}-str`}
+                          className="font-mono-nums px-4 py-3 font-semibold text-[var(--text-primary)]"
+                        >
+                          {item.stroke_count}
                         </td>
                       ))}
                     </tr>
                     <tr>
-                      <td className="py-2.5 pr-4 font-semibold text-stone-600">
+                      <td className="py-3 pr-4 font-medium text-[var(--text-primary)]">
                         Struktur IDS
                       </td>
                       {result.items.map((item) => (
-                        <td key={`${item.character}-ids`} className="font-cjk px-3 py-2.5">
+                        <td
+                          key={`${item.character}-ids`}
+                          className="font-hanzi-body px-4 py-3"
+                        >
                           {item.decomposition || "-"}{" "}
-                          <span className="text-stone-500">
+                          <span className="text-[var(--text-muted)]">
                             ({item.structure_type || "-"})
                           </span>
                         </td>
                       ))}
                     </tr>
                     <tr>
-                      <td className="py-2.5 pr-4 font-semibold text-stone-600">
+                      <td className="py-3 pr-4 font-medium text-[var(--text-primary)]">
                         Goresan Pertama
                       </td>
                       {result.items.map((item) => (
-                        <td key={`${item.character}-fst`} className="font-cjk px-3 py-2.5">
+                        <td
+                          key={`${item.character}-fst`}
+                          className="font-hanzi-body px-4 py-3"
+                        >
                           {item.stroke_steps[0]?.stroke || "-"}
                         </td>
                       ))}
@@ -442,130 +487,145 @@ export function HanziLabTab({ relayRequest, onUnauthorized }: HanziLabTabProps) 
                 </table>
               </div>
 
-              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs leading-relaxed text-amber-950">
-                <span className="font-bold">Tips Hafalan Anti-Tertukar: </span>
-                <span>{result.comparison_matrix.ai_memory_tip}</span>
+              <div className="mt-5 rounded-xl bg-[var(--warn-bg)] px-4 py-3 text-sm leading-relaxed text-[var(--warn-text)]">
+                <strong className="font-semibold">Tips Anti-Tertukar: </strong>
+                <span className="text-[var(--text-primary)] opacity-90">
+                  {result.comparison_matrix.ai_memory_tip}
+                </span>
               </div>
-            </div>
+              </SpotlightCard>
+            </motion.div>
           )}
 
-          {/* Grid Kartu Karakter Mi Zi Ge */}
+          {/* Kartu Karakter 2 Kolom Lapang */}
           {result.items.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center text-xs text-stone-500">
-              Tidak ada karakter yang ditemukan untuk kriteria tersebut.
+            <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] p-10 text-center text-sm text-[var(--text-muted)]">
+              Tidak ada karakter Hanzi yang cocok dengan kriteria tersebut.
             </div>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2">
+            <motion.div
+              variants={resultContainerVariants}
+              className="grid gap-5 md:grid-cols-2"
+            >
               {result.items.map((card) => {
                 const displayPinyin = showPinyin
                   ? card.pinyin_raw || card.pinyin
                   : "";
                 return (
-                  <div
+                  <motion.div
                     key={card.character}
-                    className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-white p-5 shadow-sm"
+                    variants={resultUnfoldVariants}
                   >
-                    <div>
-                      <div className="flex items-start gap-4">
-                        {/* Kotak Kaligrafi Mi Zi Ge */}
-                        <div className="mizige-box flex h-24 w-24 shrink-0 items-center justify-center rounded-xl border border-stone-300 shadow-inner">
-                          <span className="font-cjk text-5xl font-bold leading-none text-zinc-900">
-                            {card.character}
-                          </span>
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {displayPinyin && (
-                              <span className="rounded-lg bg-red-50 px-2.5 py-0.5 font-mono text-sm font-bold text-[#B91C1C]">
-                                {displayPinyin}
-                              </span>
-                            )}
-                            {card.stroke_complexity && (
-                              <span
-                                className={`rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${getComplexityBadgeClass(
-                                  card.stroke_complexity
-                                )}`}
-                              >
-                                {card.stroke_complexity}
-                              </span>
-                            )}
-                          </div>
-
-                          <p className="mt-2 text-sm font-semibold text-zinc-900">
-                            {card.definition || "Arti tidak tersedia"}
-                          </p>
-
-                          <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-stone-600">
-                            <span className="rounded-md bg-stone-100 px-2 py-0.5 font-medium">
-                              Radikal:{" "}
-                              <strong className="font-cjk text-zinc-900">
-                                {card.radical || "-"}
-                              </strong>
-                            </span>
-                            <span className="rounded-md bg-stone-100 px-2 py-0.5 font-medium">
-                              Total: <strong>{card.stroke_count}</strong> goresan
-                            </span>
-                          </div>
-                        </div>
+                    <SpotlightCard
+                      as="article"
+                      variant="surface"
+                      className="h-full p-6 lg:p-8"
+                    >
+                    <div className="flex items-start gap-5">
+                      {/* Kotak Kaligrafi Mi Zi Ge Skala Besar */}
+                      <div className="mizige-box flex h-28 w-28 shrink-0 items-center justify-center rounded-xl border border-[var(--border-strong)] lg:h-32 lg:w-32">
+                        <span className="font-hanzi-display text-6xl font-bold leading-none text-[var(--text-primary)] lg:text-7xl">
+                          {card.character}
+                        </span>
                       </div>
 
-                      {/* Blok Dekomposisi & Etimologi */}
-                      <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
-                        <div className="rounded-xl border border-stone-100 bg-stone-50/80 p-3 text-xs">
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
-                            Struktur &amp; IDS
-                          </p>
-                          <p className="font-cjk mt-1 font-semibold text-zinc-900">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          {displayPinyin && (
+                            <span className="font-mono-nums text-base font-bold text-[var(--accent)] lg:text-lg">
+                              {displayPinyin}
+                            </span>
+                          )}
+                          {card.stroke_complexity && (
+                            <span
+                              className={`rounded-lg border px-2.5 py-0.5 text-xs font-semibold ${getComplexityClass(
+                                card.stroke_complexity
+                              )}`}
+                            >
+                              {card.stroke_complexity}
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="mt-2 text-base font-semibold text-[var(--text-primary)] lg:text-lg">
+                          {card.definition || "Definisi tidak tersedia"}
+                        </p>
+
+                        <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-sm text-[var(--text-secondary)]">
+                          <span>
+                            Radikal:{" "}
+                            <strong className="font-hanzi-body text-base text-[var(--text-primary)]">
+                              {card.radical || "-"}
+                            </strong>
+                          </span>
+                          <span>&bull;</span>
+                          <span>
+                            <strong className="font-mono-nums text-[var(--text-primary)]">
+                              {card.stroke_count}
+                            </strong>{" "}
+                            goresan
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Blok Terstruktur Hairline Bento 2-Kolom */}
+                    <div className="mt-5 grid gap-px overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--border-soft)] sm:grid-cols-2">
+                      <div className="bg-[var(--bg-canvas)]">
+                        <div className="h-full bg-[var(--bg-subtle)]/70 p-4 text-sm">
+                          <p className="studio-micro-label">Struktur IDS</p>
+                          <p className="font-hanzi-body mt-1.5 text-base font-semibold text-[var(--text-primary)]">
                             {card.decomposition || "-"}
                           </p>
-                          <p className="text-[11px] text-stone-600">
+                          <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
                             {card.structure_type || "-"}
                           </p>
                         </div>
+                      </div>
 
-                        <div className="rounded-xl border border-stone-100 bg-stone-50/80 p-3 text-xs">
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                      <div className="bg-[var(--bg-canvas)]">
+                        <div className="h-full bg-[var(--bg-subtle)]/70 p-4 text-sm">
+                          <p className="studio-micro-label">
                             Etimologi ({card.etymology_type || "-"})
                           </p>
-                          <p className="font-cjk mt-1 text-[11px] leading-relaxed text-stone-700">
-                            {card.etymology_hint || "Tidak ada catatan etimologi tambahan."}
+                          <p className="font-hanzi-body mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+                            {card.etymology_hint ||
+                              "Tidak ada catatan etimologi."}
                           </p>
                         </div>
                       </div>
-
-                      {/* Urutan Goresan Bernomor */}
-                      <div className="mt-4">
-                        <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-stone-400">
-                          Urutan Arah Goresan
-                        </p>
-                        {card.stroke_steps.length > 0 ? (
-                          <div className="flex flex-wrap gap-1.5">
-                            {card.stroke_steps.map((step) => (
-                              <span
-                                key={`${card.character}-${step.step}`}
-                                className="font-cjk inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2 py-1 text-[11px] text-zinc-800"
-                              >
-                                <span className="font-bold text-[#B91C1C]">
-                                  {step.step}.
-                                </span>
-                                <span>{step.stroke}</span>
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="text-xs text-stone-500">
-                            {card.stroke_order_summary || "Data urutan goresan belum tersedia."}
-                          </p>
-                        )}
-                      </div>
                     </div>
-                  </div>
+
+                    {/* Urutan Goresan Bernomor */}
+                    <div className="mt-5 border-t border-[var(--border-soft)] pt-4">
+                      <p className="studio-micro-label mb-2.5">Urutan Goresan</p>
+                      {card.stroke_steps.length > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          {card.stroke_steps.map((step) => (
+                            <span
+                              key={`${card.character}-${step.step}`}
+                              className="font-hanzi-body inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1 text-xs text-[var(--text-primary)]"
+                            >
+                              <span className="font-mono-nums font-bold text-[var(--accent)]">
+                                {step.step}.
+                              </span>
+                              <span>{step.stroke}</span>
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-[var(--text-muted)]">
+                          {card.stroke_order_summary || "-"}
+                        </p>
+                      )}
+                    </div>
+                    </SpotlightCard>
+                  </motion.div>
                 );
               })}
-            </div>
+            </motion.div>
           )}
-        </div>
+        </motion.div>
       )}
     </div>
   );

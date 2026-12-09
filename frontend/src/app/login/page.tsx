@@ -1,54 +1,53 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
 import { FormEvent, useEffect, useState } from "react";
+import { AuthShell } from "@/components/auth/AuthShell";
+import { ArrowRightIcon, EyeIcon, EyeOffIcon } from "@/components/Icons";
+import { StatefulActionButton } from "@/components/ui/stateful-action-button";
 import {
-  ArrowRightIcon,
-  BrandSeal,
-  EyeIcon,
-  EyeOffIcon,
-} from "@/components/Icons";
+  TransitionLink,
+  useMorphRouter,
+} from "@/components/ui/transition-link";
 import { ApiError, getMe, loginUser } from "@/lib/api";
 import { clearToken, hasToken, setToken } from "@/lib/auth";
+import { staggerContainerVariants, staggerItemVariants } from "@/lib/motion";
 
 export default function LoginPage() {
-  const router = useRouter();
+  const morphRouter = useMorphRouter();
   const [email, setEmail] = useState<string>("");
   const [password, setPassword] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(true);
+  const [isSuccess, setIsSuccess] = useState<boolean>(false);
 
   useEffect(() => {
     let active = true;
     if (!hasToken()) {
-      setIsCheckingAuth(false);
       return;
     }
 
-    getMe()
+    getMe({ silent: true })
       .then(() => {
         if (active) {
-          router.replace("/studio");
+          morphRouter.replace("/studio");
         }
       })
       .catch(() => {
         clearToken();
-        if (active) {
-          setIsCheckingAuth(false);
-        }
       });
 
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [morphRouter]);
 
-  async function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const formEl = e.currentTarget;
     setErrorMsg("");
+    setIsSuccess(false);
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password) {
@@ -60,8 +59,10 @@ export default function LoginPage() {
     try {
       const res = await loginUser({ email: trimmedEmail, password });
       setToken(res.access_token);
-      router.replace("/studio");
+      setIsSuccess(true);
+      morphRouter.replace("/studio", formEl);
     } catch (err) {
+      setIsSuccess(false);
       if (err instanceof ApiError) {
         setErrorMsg(err.message);
       } else {
@@ -72,149 +73,140 @@ export default function LoginPage() {
     }
   }
 
-  if (isCheckingAuth) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FAFAF8] px-4">
-        <div className="w-full max-w-md space-y-4 rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
-          <div className="mx-auto h-10 w-36 animate-pulse rounded-lg bg-stone-100" />
-          <div className="h-10 animate-pulse rounded-xl bg-stone-100" />
-          <div className="h-10 animate-pulse rounded-xl bg-stone-100" />
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[#FAFAF8] px-4 py-10">
-      <Link
-        href="/"
-        className="mb-6 flex items-center gap-2.5 rounded-xl px-2 py-1 transition hover:opacity-85"
-      >
-        <BrandSeal size="md" />
-        <div>
-          <p className="text-base font-bold tracking-tight text-zinc-900">
-            HanTong AI
-          </p>
-          <p className="text-[11px] text-stone-500">
-            Interactive Mandarin &amp; Decision Studio
-          </p>
-        </div>
-      </Link>
-
-      <div className="w-full max-w-md rounded-2xl border border-stone-200/90 bg-white p-6 shadow-sm sm:p-8">
-        <div className="mb-6">
-          <h1 className="text-xl font-bold tracking-tight text-zinc-900">
-            Masuk ke Akun
-          </h1>
-          <p className="mt-1 text-xs text-stone-500">
-            Masuk ke 6-Module Interactive Mandarin &amp; Decision Studio Anda.
-          </p>
-        </div>
-
+    <AuthShell
+      mode="login"
+      heading="Masuk ke Studio"
+      subheading="Akses 6 modul belajar Mandarin dan pengambilan keputusan terstruktur."
+    >
+      <AnimatePresence mode="wait">
         {errorMsg && (
-          <div
+          <motion.div
+            key="login-error"
             role="alert"
-            className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs leading-relaxed text-red-800"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18 }}
+            className="mb-5 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-sm leading-relaxed text-[var(--danger-text)]"
           >
             {errorMsg}
-          </div>
+          </motion.div>
         )}
+      </AnimatePresence>
 
-        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-          <div>
-            <label
-              htmlFor="login-email"
-              className="mb-1.5 block text-xs font-semibold text-zinc-800"
-            >
-              Email
-            </label>
-            <input
-              id="login-email"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="nama@email.com"
-              disabled={isSubmitting}
-              className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 outline-none transition placeholder:text-stone-400 focus:border-[#B91C1C] focus:ring-2 focus:ring-red-100 disabled:bg-stone-50"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="login-password"
-              className="mb-1.5 block text-xs font-semibold text-zinc-800"
-            >
-              Password
-            </label>
-            <div className="relative">
-              <input
-                id="login-password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Masukkan password"
-                disabled={isSubmitting}
-                className="w-full rounded-xl border border-stone-300 bg-white py-2.5 pr-10 pl-3.5 text-sm text-zinc-900 outline-none transition placeholder:text-stone-400 focus:border-[#B91C1C] focus:ring-2 focus:ring-red-100 disabled:bg-stone-50"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute inset-y-0 right-0 flex items-center px-3 text-stone-400 hover:text-zinc-700"
-                aria-label={
-                  showPassword ? "Sembunyikan password" : "Tampilkan password"
-                }
-              >
-                {showPassword ? (
-                  <EyeOffIcon className="h-4 w-4" />
-                ) : (
-                  <EyeIcon className="h-4 w-4" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#B91C1C] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60"
+      <motion.form
+        variants={staggerContainerVariants}
+        initial="hidden"
+        animate="visible"
+        onSubmit={handleSubmit}
+        className="space-y-4"
+        noValidate
+      >
+        <motion.div variants={staggerItemVariants}>
+          <label
+            htmlFor="login-email"
+            className="mb-2 block text-sm font-semibold text-[var(--text-primary)]"
           >
-            <span>{isSubmitting ? "Memproses..." : "Masuk"}</span>
-            {!isSubmitting && <ArrowRightIcon className="h-4 w-4" />}
-          </button>
-        </form>
+            Email
+          </label>
+          <input
+            id="login-email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="nama@email.com"
+            disabled={isSubmitting || isSuccess}
+            className="studio-input h-12 px-4 text-[15px]"
+          />
+        </motion.div>
 
-        <p className="mt-6 text-center text-xs text-stone-500">
+        <motion.div variants={staggerItemVariants}>
+          <label
+            htmlFor="login-password"
+            className="mb-2 block text-sm font-semibold text-[var(--text-primary)]"
+          >
+            Password
+          </label>
+          <div className="relative">
+            <input
+              id="login-password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Masukkan password"
+              disabled={isSubmitting || isSuccess}
+              className="studio-input h-12 pr-11 pl-4 text-[15px]"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              className="absolute inset-y-0 right-0 flex items-center px-3.5 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+              aria-label={
+                showPassword ? "Sembunyikan password" : "Tampilkan password"
+              }
+            >
+              {showPassword ? (
+                <EyeOffIcon className="h-4 w-4" />
+              ) : (
+                <EyeIcon className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </motion.div>
+
+        <motion.div variants={staggerItemVariants} className="pt-1">
+          <StatefulActionButton
+            type="submit"
+            variant="primary"
+            size="lg"
+            fullWidth
+            disabled={isSubmitting || isSuccess}
+            isLoading={isSubmitting}
+            isSuccess={isSuccess}
+            loadingText="Memverifikasi..."
+            successText="Berhasil"
+            icon={<ArrowRightIcon className="h-4 w-4" />}
+          >
+            Masuk
+          </StatefulActionButton>
+        </motion.div>
+      </motion.form>
+
+      <div className="mt-5 flex flex-col items-center gap-3.5 border-t border-[var(--border-soft)] pt-5">
+        <button
+          type="button"
+          disabled={isSubmitting || isSuccess}
+          onClick={() => {
+            setEmail("demo@hantong.ai");
+            setPassword("hantong123");
+            setErrorMsg("");
+          }}
+          className="inline-flex h-9 items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)]/80 px-4 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+          <span>
+            Gunakan Akun Demo &middot;{" "}
+            <span className="font-mono-nums font-semibold text-[var(--text-primary)]">
+              demo@hantong.ai
+            </span>
+          </span>
+        </button>
+
+        <p className="text-center text-sm text-[var(--text-secondary)]">
           Belum punya akun?{" "}
-          <Link
+          <TransitionLink
             href="/register"
-            className="font-semibold text-[#B91C1C] hover:underline"
+            className="font-semibold text-[var(--accent)] hover:underline"
           >
             Daftar gratis di sini
-          </Link>
+          </TransitionLink>
         </p>
-
-        <div className="mt-5 rounded-xl border border-stone-200/80 bg-stone-50/80 p-3.5 text-center">
-          <p className="text-[11px] text-stone-500">
-            Ingin langsung uji coba atau presentasi tim?
-          </p>
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => {
-              setEmail("demo@hantong.ai");
-              setPassword("hantong123");
-              setErrorMsg("");
-            }}
-            className="mt-2 inline-flex w-full items-center justify-center rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-[#B91C1C] transition hover:bg-red-50 disabled:opacity-50"
-          >
-            Isi Akun Demo (<span className="ml-1 font-mono">demo@hantong.ai</span>)
-          </button>
-        </div>
       </div>
-    </div>
+    </AuthShell>
   );
 }

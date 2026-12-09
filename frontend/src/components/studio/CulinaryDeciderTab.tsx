@@ -1,20 +1,21 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import {
-  LockIcon,
-  PenToolIcon,
-  ShieldIcon,
-  SparklesIcon,
-  UtensilsIcon,
-} from "@/components/Icons";
+import { motion } from "framer-motion";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { ShieldIcon, UtensilsIcon } from "@/components/Icons";
 import {
   containsCjk,
   RelaxedNoticeBanner,
   StudioErrorBanner,
   StudioLoadingCard,
 } from "@/components/studio/StudioControls";
+import { SpotlightCard } from "@/components/ui/spotlight-card";
+import { StatefulActionButton } from "@/components/ui/stateful-action-button";
 import { ApiError, decideCulinaryStudio } from "@/lib/api";
+import {
+  resultContainerVariants,
+  resultUnfoldVariants,
+} from "@/lib/motion";
 import type {
   CulinaryDecideResponse,
   CulinaryDishItem,
@@ -29,13 +30,13 @@ interface CulinaryDeciderTabProps {
 }
 
 const SITUATION_OPTIONS: { value: CulinarySituation; label: string }[] = [
-  { value: "bingung_pilihkan", label: "Bebas / Pilihkan" },
+  { value: "bingung_pilihkan", label: "Situasi: Bebas / Pilihkan" },
   { value: "makan_cepat", label: "Makan Cepat" },
   { value: "rombongan", label: "Bareng Rombongan" },
 ];
 
 const TASTE_OPTIONS: { value: CulinaryTaste; label: string }[] = [
-  { value: "any", label: "Bebas" },
+  { value: "any", label: "Rasa: Bebas" },
   { value: "pedas", label: "Pedas" },
   { value: "gurih", label: "Gurih" },
   { value: "manis", label: "Manis" },
@@ -43,29 +44,38 @@ const TASTE_OPTIONS: { value: CulinaryTaste; label: string }[] = [
   { value: "berkuah", label: "Berkuah" },
 ];
 
-const RESTRICTION_OPTIONS: {
-  value: CulinaryRestriction;
-  label: string;
-  desc: string;
-}[] = [
-  { value: "no_pork", label: "Tanpa Babi", desc: "Bebas babi / lard / bacon" },
-  { value: "no_seafood", label: "Tanpa Seafood", desc: "Bebas udang / ikan / kepiting" },
-  { value: "not_spicy", label: "Tidak Pedas", desc: "Bebas cabai & mala" },
-  { value: "vegetarian", label: "Vegetarian", desc: "Bebas daging & unggas" },
+const RESTRICTION_OPTIONS: { value: CulinaryRestriction; label: string }[] = [
+  { value: "no_pork", label: "Tanpa Babi" },
+  { value: "no_seafood", label: "Tanpa Seafood" },
+  { value: "not_spicy", label: "Tidak Pedas" },
+  { value: "vegetarian", label: "Vegetarian" },
 ];
 
 export function CulinaryDeciderTab({
   onInspectHanzi,
   onUnauthorized,
 }: CulinaryDeciderTabProps) {
-  const [situation, setSituation] = useState<CulinarySituation>("bingung_pilihkan");
+  const [situation, setSituation] =
+    useState<CulinarySituation>("bingung_pilihkan");
   const [taste, setTaste] = useState<CulinaryTaste>("any");
   const [mainIngredient, setMainIngredient] = useState<string>("");
-  const [restrictions, setRestrictions] = useState<CulinaryRestriction[]>(["no_pork"]);
+  const [restrictions, setRestrictions] = useState<CulinaryRestriction[]>([
+    "no_pork",
+  ]);
 
   const [result, setResult] = useState<CulinaryDecideResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [justSucceeded, setJustSucceeded] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
+  const successTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (successTimerRef.current !== null) {
+        window.clearTimeout(successTimerRef.current);
+      }
+    };
+  }, []);
 
   function toggleRestriction(val: CulinaryRestriction) {
     setRestrictions((prev) =>
@@ -73,18 +83,30 @@ export function CulinaryDeciderTab({
     );
   }
 
-  async function runDecide(overrideSituation?: CulinarySituation) {
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (successTimerRef.current !== null) {
+      window.clearTimeout(successTimerRef.current);
+      successTimerRef.current = null;
+    }
+    setJustSucceeded(false);
     setErrorMsg("");
     setIsLoading(true);
     try {
       const res = await decideCulinaryStudio({
-        situation: overrideSituation ?? situation,
+        situation,
         taste,
         restrictions,
         main_ingredient: mainIngredient.trim() || null,
       });
       setResult(res);
+      setJustSucceeded(true);
+      successTimerRef.current = window.setTimeout(() => {
+        setJustSucceeded(false);
+        successTimerRef.current = null;
+      }, 1200);
     } catch (err) {
+      setJustSucceeded(false);
       if (err instanceof ApiError) {
         if (err.status === 401) {
           onUnauthorized();
@@ -99,330 +121,291 @@ export function CulinaryDeciderTab({
     }
   }
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    void runDecide();
-  }
-
   return (
     <div className="space-y-6">
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-5 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-100 pb-4">
-          <div>
-            <h2 className="text-lg font-bold tracking-tight text-zinc-900">
-              Anti-Bingung Meal Decider &amp; Pantangan Guard
-            </h2>
-            <p className="mt-0.5 text-xs text-stone-500">
-              Dapatkan 1 paket keputusan makan final yang dijamin 100% aman dari pantangan keras Anda.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={() => {
-              setSituation("bingung_pilihkan");
-              void runDecide("bingung_pilihkan");
-            }}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#B91C1C] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-red-800 disabled:opacity-60"
-          >
-            <SparklesIcon className="h-4 w-4" />
-            <span>Saya Bingung, Pilihkan Saja!</span>
-          </button>
-        </div>
-
-        {/* Pantangan Keras (Hard Filter) */}
-        <div>
-          <div className="mb-2 flex items-center gap-1.5">
-            <LockIcon className="h-3.5 w-3.5 text-[#B91C1C]" />
-            <label className="text-xs font-semibold uppercase tracking-wider text-stone-600">
-              Pantangan Keras (Tidak Pernah Dilonggarkan)
-            </label>
-          </div>
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-            {RESTRICTION_OPTIONS.map((opt) => {
-              const checked = restrictions.includes(opt.value);
-              return (
-                <label
-                  key={opt.value}
-                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition ${
-                    checked
-                      ? "border-emerald-400 bg-emerald-50/80 text-emerald-950 shadow-sm"
-                      : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-50"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleRestriction(opt.value)}
-                    className="mt-0.5 h-4 w-4 rounded border-stone-300 text-emerald-700 focus:ring-emerald-500"
-                  />
-                  <div>
-                    <p className="text-xs font-bold">{opt.label}</p>
-                    <p className="text-[11px] opacity-80">{opt.desc}</p>
-                  </div>
-                </label>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Situasi, Rasa, Bahan Utama */}
-        <div className="grid gap-4 lg:grid-cols-12">
-          <div className="lg:col-span-4">
-            <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-stone-500">
-              Situasi Makan
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {SITUATION_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setSituation(opt.value)}
-                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                    situation === opt.value
-                      ? "border-zinc-900 bg-zinc-900 text-white"
-                      : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-50"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="lg:col-span-5">
-            <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-stone-500">
-              Profil Rasa
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {TASTE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setTaste(opt.value)}
-                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                    taste === opt.value
-                      ? "border-[#B91C1C] bg-red-50 text-[#B91C1C]"
-                      : "border-stone-200 bg-white text-zinc-700 hover:bg-stone-50"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="lg:col-span-3">
-            <label
-              htmlFor="culinary-ingredient"
-              className="mb-2 block text-xs font-semibold uppercase tracking-wider text-stone-500"
+      {/* Decision Bar Ringkas */}
+      <div>
+        <SpotlightCard variant="elevated" className="p-6 lg:p-7">
+          <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid gap-3 sm:grid-cols-12">
+          <div className="sm:col-span-3">
+            <select
+              aria-label="Situasi Makan"
+              value={situation}
+              onChange={(e) =>
+                setSituation(e.target.value as CulinarySituation)
+              }
+              className="studio-select h-12 w-full"
             >
-              Bahan Utama (Opsional)
-            </label>
+              {SITUATION_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-3">
+            <select
+              aria-label="Profil Rasa"
+              value={taste}
+              onChange={(e) => setTaste(e.target.value as CulinaryTaste)}
+              className="studio-select h-12 w-full"
+            >
+              {TASTE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-3">
             <input
-              id="culinary-ingredient"
               type="text"
               value={mainIngredient}
               onChange={(e) => setMainIngredient(e.target.value)}
-              placeholder="Misal: ayam, tahu, sapi"
-              className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-[#B91C1C]"
+              placeholder="Bahan opsional (ayam, tahu...)"
+              className="studio-input h-12 px-3.5 text-sm"
             />
+          </div>
+
+          <div className="sm:col-span-3">
+            <StatefulActionButton
+              type="submit"
+              variant="primary"
+              size="lg"
+              fullWidth
+              isLoading={isLoading}
+              isSuccess={justSucceeded}
+              loadingText="Memilihkan..."
+              successText="Selesai"
+              icon={<UtensilsIcon className="h-4 w-4" />}
+            >
+              Pilihkan Untuk Saya
+            </StatefulActionButton>
           </div>
         </div>
 
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="inline-flex items-center gap-2 rounded-xl border border-zinc-900 bg-zinc-900 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-60"
-          >
-            <UtensilsIcon className="h-4 w-4" />
-            <span>{isLoading ? "Memilih Menu Aman..." : "Putuskan Menu"}</span>
-          </button>
+        {/* Baris Tenang Pantangan Keras Terkunci */}
+        <div className="flex flex-wrap items-center gap-2.5 border-t border-[var(--border-soft)] pt-4">
+          <span className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text-secondary)]">
+            <ShieldIcon className="h-4 w-4 text-[var(--ok-text)]" />
+            <span>Pantangan Keras:</span>
+          </span>
+
+          {RESTRICTION_OPTIONS.map((opt) => {
+            const active = restrictions.includes(opt.value);
+            return (
+              <motion.button
+                key={opt.value}
+                type="button"
+                aria-pressed={active}
+                whileTap={{ scale: 0.96 }}
+                onClick={() => toggleRestriction(opt.value)}
+                className={`h-9 rounded-xl px-3.5 text-sm font-medium transition-colors ${
+                  active
+                    ? "bg-[var(--ok-bg)] text-[var(--ok-text)] ring-1 ring-[var(--ok-border)]"
+                    : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {active ? "✓ " : ""}
+                {opt.label}
+              </motion.button>
+            );
+          })}
         </div>
-      </form>
+          </form>
+        </SpotlightCard>
+      </div>
 
       <StudioErrorBanner message={errorMsg} onDismiss={() => setErrorMsg("")} />
 
-      {isLoading && (
-        <StudioLoadingCard title="Menyaring pantangan keras dan menyusun paket menu..." />
+      {isLoading && !result && (
+        <StudioLoadingCard title="Mengunci pantangan keras & meracik paket keputusan..." />
       )}
 
-      {!isLoading && result && (
-        <div className="space-y-5">
-          {/* Badge Keamanan Pantangan */}
-          <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-xs text-emerald-950">
-            <ShieldIcon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
-            <div>
-              <span className="font-bold">Proteksi Pantangan Aktif: </span>
-              <span>{result.safety_note}</span>
-            </div>
-          </div>
-
+      {result && (
+        <motion.div
+          variants={resultContainerVariants}
+          initial="hidden"
+          animate="visible"
+          className={`space-y-6 transition-opacity duration-200 ${
+            isLoading ? "pointer-events-none opacity-60" : "opacity-100"
+          }`}
+        >
           <RelaxedNoticeBanner notice={result.relaxed_notice} />
 
-          {/* Alasan Keputusan AI */}
-          <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-            <div className="flex items-start gap-2.5">
-              <SparklesIcon className="mt-0.5 h-4 w-4 shrink-0 text-[#B91C1C]" />
-              <p className="text-xs leading-relaxed text-zinc-800">
+          {/* 1 Hero Verdict Card (Paket Keputusan Final + Keamanan + Alasan Agen) */}
+          <motion.div variants={resultUnfoldVariants}>
+            <SpotlightCard variant="elevated" className="p-6 lg:p-8">
+            <div className="flex flex-wrap items-center gap-2.5 border-b border-[var(--border-soft)] pb-4">
+              <span className="studio-micro-label text-[var(--accent)]">
+                Paket Keputusan Final
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ok-border)] bg-[var(--ok-bg)] px-3 py-1 text-xs font-medium text-[var(--ok-text)]">
+                <ShieldIcon className="h-3.5 w-3.5" />
+                <span>{result.safety_note}</span>
+              </span>
+            </div>
+
+            {result.primary_dish ? (
+              <div
+                className={`mt-5 grid gap-px overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--border-soft)] ${
+                  result.companion_dish ? "md:grid-cols-2" : "md:grid-cols-1"
+                }`}
+              >
+                <VerdictDishBlock
+                  label="Hidangan Utama"
+                  dish={result.primary_dish}
+                  isPrimary
+                  onInspectHanzi={onInspectHanzi}
+                />
+                {result.companion_dish && (
+                  <VerdictDishBlock
+                    label="Hidangan Pendamping"
+                    dish={result.companion_dish}
+                    isPrimary={false}
+                    onInspectHanzi={onInspectHanzi}
+                  />
+                )}
+              </div>
+            ) : (
+              <p className="mt-5 text-sm text-[var(--text-muted)]">
+                Tidak ada menu yang memenuhi seluruh pantangan keras Anda.
+              </p>
+            )}
+
+            {/* Blok Alasan Pilihan */}
+            <div className="mt-5 rounded-xl bg-[var(--bg-subtle)]/65 p-5">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                Alasan Pilihan
+              </h3>
+              <p className="mt-2 text-sm leading-relaxed text-[var(--text-primary)] lg:text-[15px]">
                 {result.ai_decision_reason}
               </p>
             </div>
-          </div>
+            </SpotlightCard>
+          </motion.div>
 
-          {/* Paket Keputusan Final */}
-          {result.primary_dish && (
-            <div className="grid gap-4 md:grid-cols-2">
-              <DishHighlightCard
-                badge="Hidangan Utama (Final Pick)"
-                dish={result.primary_dish}
-                accent="primary"
-                onInspectHanzi={onInspectHanzi}
-              />
-              {result.companion_dish && (
-                <DishHighlightCard
-                  badge="Hidangan Pendamping"
-                  dish={result.companion_dish}
-                  accent="companion"
-                  onInspectHanzi={onInspectHanzi}
-                />
-              )}
-            </div>
-          )}
-
-          {/* Kandidat Aman Lainnya di SQLite */}
+          {/* Daftar Kandidat Aman */}
           {result.items.length > 0 && (
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-              <h3 className="text-sm font-bold text-zinc-900">
-                Daftar Kandidat Aman dari SQLite ({result.items.length})
-              </h3>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <motion.div variants={resultUnfoldVariants}>
+              <SpotlightCard variant="surface" className="p-6 lg:p-8">
+              <div className="border-b border-[var(--border-soft)] pb-4">
+                <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
+                  Kandidat Aman Lainnya (
+                  <span className="font-mono-nums">{result.items.length}</span>)
+                </h3>
+              </div>
+
+              <div className="divide-y divide-[var(--border-soft)]">
                 {result.items.map((item, idx) => (
                   <div
                     key={`${item.dish_id}-${idx}`}
-                    className="flex flex-col justify-between rounded-xl border border-stone-100 bg-stone-50/70 p-3.5 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-4 py-4 text-sm"
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="font-bold text-zinc-900">
-                            {item.dish_id}
-                          </p>
-                          {item.dish_zh && (
-                            <p className="font-cjk text-xs text-stone-600">
-                              {item.dish_zh}
-                            </p>
-                          )}
-                        </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline gap-2.5">
+                        <span className="text-base font-semibold text-[var(--text-primary)]">
+                          {item.dish_id}
+                        </span>
+                        {item.dish_zh && (
+                          <span className="font-hanzi-body text-xl font-medium text-[var(--text-secondary)]">
+                            {item.dish_zh}
+                          </span>
+                        )}
                         {item.region && (
-                          <span className="rounded bg-white px-2 py-0.5 text-[10px] font-semibold text-stone-600 ring-1 ring-stone-200">
-                            {item.region}
+                          <span className="text-sm text-[var(--text-muted)]">
+                            &bull; {item.region}
                           </span>
                         )}
                       </div>
-                      <p className="mt-1.5 text-[11px] text-stone-600">
-                        <span className="font-semibold">Rasa:</span>{" "}
-                        {item.flavor_profile || "-"} &bull;{" "}
-                        <span className="font-semibold">Pedas:</span>{" "}
-                        {item.spicy_level || "-"}
+                      <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                        {item.flavor_profile || "-"} ({item.spicy_level || "-"})
+                        {item.halal_note ? ` · ${item.halal_note}` : ""}
                       </p>
-                      {item.halal_note && (
-                        <p className="mt-1 text-[11px] text-stone-500">
-                          {item.halal_note}
-                        </p>
-                      )}
                     </div>
 
                     {containsCjk(item.dish_zh) && (
-                      <div className="mt-2.5 flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => onInspectHanzi(item.dish_zh)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#B91C1C] transition hover:bg-red-50"
-                        >
-                          <PenToolIcon className="h-3 w-3" />
-                          <span>Bedah Hanzi</span>
-                        </button>
-                      </div>
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        onClick={() => onInspectHanzi(item.dish_zh)}
+                        className="shrink-0 text-sm font-semibold text-[var(--accent)] transition-colors hover:text-[var(--accent-hover)]"
+                      >
+                        Bedah Hanzi &#8599;
+                      </motion.button>
                     )}
                   </div>
                 ))}
               </div>
-            </div>
+              </SpotlightCard>
+            </motion.div>
           )}
-        </div>
+        </motion.div>
       )}
     </div>
   );
 }
 
-function DishHighlightCard({
-  badge,
+function VerdictDishBlock({
+  label,
   dish,
-  accent,
+  isPrimary,
   onInspectHanzi,
 }: {
-  badge: string;
+  label: string;
   dish: CulinaryDishItem;
-  accent: "primary" | "companion";
+  isPrimary: boolean;
   onInspectHanzi: (chars: string) => void;
 }) {
   return (
-    <div
-      className={`flex flex-col justify-between rounded-2xl border p-5 shadow-sm ${
-        accent === "primary"
-          ? "border-[#B91C1C]/35 bg-gradient-to-br from-white to-red-50/40"
-          : "border-stone-200 bg-white"
-      }`}
-    >
+    <div className="bg-[var(--bg-canvas)]">
+      <div
+        className={`flex h-full flex-col justify-between p-5 lg:p-6 ${
+          isPrimary ? "bg-[var(--accent-soft)]/55" : "bg-[var(--bg-subtle)]/35"
+        }`}
+      >
       <div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span
-            className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-              accent === "primary"
-                ? "bg-[#B91C1C] text-white"
-                : "bg-zinc-900 text-white"
-            }`}
-          >
-            {badge}
+        <div className="flex items-center justify-between gap-2">
+          <span className="studio-micro-label text-[var(--accent)]">
+            {label}
           </span>
           {dish.region && (
-            <span className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] font-semibold text-stone-700">
+            <span className="text-xs font-medium text-[var(--text-muted)]">
               {dish.region}
             </span>
           )}
         </div>
 
-        <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-lg font-bold text-zinc-900">{dish.dish_id}</h3>
+        <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-2">
+          <h4 className="text-lg font-bold text-[var(--text-primary)] lg:text-xl">
+            {dish.dish_id}
+          </h4>
           {dish.dish_zh && (
-            <span className="font-cjk text-xl font-bold text-[#B91C1C]">
+            <span className="font-hanzi-display text-2xl font-bold text-[var(--accent)]">
               {dish.dish_zh}
             </span>
           )}
         </div>
 
-        <p className="mt-2 text-xs leading-relaxed text-stone-700">
+        <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
           {dish.description_id || dish.flavor_profile}
         </p>
 
-        <div className="mt-3 space-y-1 rounded-xl border border-stone-100 bg-white/80 p-3 text-[11px] text-stone-600">
+        <div className="mt-3.5 space-y-1 text-sm text-[var(--text-secondary)]">
           <p>
-            <strong className="text-zinc-800">Profil Rasa:</strong>{" "}
+            <strong className="text-[var(--text-primary)]">Rasa:</strong>{" "}
             {dish.flavor_profile || "-"} ({dish.spicy_level || "-"})
           </p>
           <p>
-            <strong className="text-zinc-800">Bahan Utama:</strong>{" "}
+            <strong className="text-[var(--text-primary)]">Bahan:</strong>{" "}
             {dish.main_ingredients || "-"}
           </p>
           {dish.halal_note && (
             <p>
-              <strong className="text-zinc-800">Catatan Diet/Halal:</strong>{" "}
+              <strong className="text-[var(--text-primary)]">Catatan:</strong>{" "}
               {dish.halal_note}
             </p>
           )}
@@ -430,17 +413,17 @@ function DishHighlightCard({
       </div>
 
       {containsCjk(dish.dish_zh) && (
-        <div className="mt-3 flex justify-end">
+        <div className="mt-4 flex justify-end">
           <button
             type="button"
             onClick={() => onInspectHanzi(dish.dish_zh)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#B91C1C] transition hover:bg-red-50"
+            className="text-sm font-semibold text-[var(--accent)] transition-colors hover:text-[var(--accent-hover)]"
           >
-            <PenToolIcon className="h-3 w-3" />
-            <span>Bedah Hanzi ({dish.dish_zh})</span>
+            Bedah Hanzi &#8599;
           </button>
         </div>
       )}
+      </div>
     </div>
   );
 }
