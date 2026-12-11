@@ -10,7 +10,7 @@ import {
   useMorphRouter,
 } from "@/components/ui/transition-link";
 import { ApiError, getMe, registerUser } from "@/lib/api";
-import { clearToken, hasToken, setToken } from "@/lib/auth";
+import { clearCachedUser, setCachedUser } from "@/lib/auth";
 import { staggerContainerVariants, staggerItemVariants } from "@/lib/motion";
 
 export default function RegisterPage() {
@@ -25,18 +25,16 @@ export default function RegisterPage() {
 
   useEffect(() => {
     let active = true;
-    if (!hasToken()) {
-      return;
-    }
 
     getMe({ silent: true })
-      .then(() => {
+      .then((user) => {
         if (active) {
+          setCachedUser(user);
           morphRouter.replace("/studio");
         }
       })
       .catch(() => {
-        clearToken();
+        clearCachedUser();
       });
 
     return () => {
@@ -73,7 +71,7 @@ export default function RegisterPage() {
         email: trimmedEmail,
         password,
       });
-      setToken(res.access_token);
+      setCachedUser(res.user);
       setIsSuccess(true);
       morphRouter.replace("/studio", formEl);
     } catch (err) {

@@ -11,12 +11,19 @@ import {
 import {
   containsCjk,
   extractCjkOnly,
+  InspectHanziButton,
   StudioErrorBanner,
+  StudioHistoryBar,
   StudioLoadingCard,
+  StudioPresetStrip,
 } from "@/components/studio/StudioControls";
 import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { StatefulActionButton } from "@/components/ui/stateful-action-button";
-import { ApiError, translateSentenceStudio } from "@/lib/api";
+import {
+  ApiError,
+  type StudioModuleHistoryDetail,
+  translateSentenceStudio,
+} from "@/lib/api";
 import {
   CARD_SPRING,
   resultContainerVariants,
@@ -25,6 +32,7 @@ import {
 import type {
   SentenceAudience,
   SentenceDirection,
+  SentenceTranslateRequest,
   SentenceTranslateResponse,
 } from "@/types/api";
 
@@ -62,6 +70,7 @@ export function SentenceStudioTab({
   const [audience, setAudience] = useState<SentenceAudience>("dosen_atasan");
 
   const [result, setResult] = useState<SentenceTranslateResponse | null>(null);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [justSucceeded, setJustSucceeded] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
@@ -102,6 +111,7 @@ export function SentenceStudioTab({
         show_pinyin: targetPinyin,
       });
       setResult(res);
+      setHistoryRefreshKey((k) => k + 1);
       setJustSucceeded(true);
       successTimerRef.current = window.setTimeout(() => {
         setJustSucceeded(false);
@@ -136,6 +146,36 @@ export function SentenceStudioTab({
     void runTranslate();
   }
 
+  function handleRestoreHistory(
+    detail: StudioModuleHistoryDetail<
+      SentenceTranslateRequest,
+      SentenceTranslateResponse
+    >
+  ) {
+    const req = detail.request || {};
+    if (typeof req.text === "string") {
+      setText(req.text);
+    }
+    if (
+      req.direction === "auto" ||
+      req.direction === "id_to_zh" ||
+      req.direction === "zh_to_id"
+    ) {
+      setDirection(req.direction);
+    }
+    if (
+      req.audience === "teman" ||
+      req.audience === "dosen_atasan" ||
+      req.audience === "umum"
+    ) {
+      setAudience(req.audience);
+    }
+    setCopied(false);
+    setErrorMsg("");
+    setJustSucceeded(false);
+    setResult(detail.response);
+  }
+
   async function handleCopy() {
     if (!result?.translated_text) return;
     try {
@@ -155,7 +195,7 @@ export function SentenceStudioTab({
           <form onSubmit={handleSubmit}>
         <div className="grid grid-cols-1 divide-y divide-[var(--border-soft)] lg:grid-cols-2 lg:divide-x lg:divide-y-0">
           {/* Kolom Kiri: Sumber */}
-          <div className="flex flex-col justify-between p-6 lg:p-8">
+          <div className="flex flex-col justify-between p-6 lg:p-7">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-4">
                 <select
@@ -173,19 +213,15 @@ export function SentenceStudioTab({
                   ))}
                 </select>
 
-                <div className="flex items-center gap-2.5 text-sm text-[var(--text-muted)]">
-                  <span>Contoh:</span>
-                  {QUICK_EXAMPLES.map((ex, idx) => (
-                    <button
-                      key={ex}
-                      type="button"
-                      onClick={() => setText(ex)}
-                      className="font-mono-nums font-medium text-[var(--text-secondary)] underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--accent)]"
-                    >
-                      #{idx + 1}
-                    </button>
-                  ))}
-                </div>
+                <StudioPresetStrip
+                  label="Contoh"
+                  activeValue={text}
+                  items={QUICK_EXAMPLES.map((ex, idx) => ({
+                    label: `#${idx + 1}`,
+                    value: ex,
+                    onClick: () => setText(ex),
+                  }))}
+                />
               </div>
 
               <textarea
@@ -210,7 +246,7 @@ export function SentenceStudioTab({
                   setResult(null);
                   setErrorMsg("");
                 }}
-                className="text-sm font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+                className="rounded-lg px-2 py-1 text-sm font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45"
               >
                 Bersihkan
               </button>
@@ -231,7 +267,7 @@ export function SentenceStudioTab({
           </div>
 
           {/* Kolom Kanan: Hasil + Lawan Bicara */}
-          <div className="flex flex-col justify-between bg-[var(--bg-subtle)]/35 p-6 lg:p-8">
+          <div className="flex flex-col justify-between bg-[var(--bg-subtle)]/35 p-6 lg:p-7">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-4">
                 <select
@@ -254,7 +290,7 @@ export function SentenceStudioTab({
                     type="button"
                     whileTap={{ scale: 0.96 }}
                     onClick={() => void handleCopy()}
-                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] px-3.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                    className="inline-flex h-9 items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] px-3.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45"
                   >
                     {copied ? (
                       <>
@@ -314,19 +350,16 @@ export function SentenceStudioTab({
                     whileTap={{ scale: 0.96 }}
                     transition={CARD_SPRING}
                     onClick={() => onInspectHanzi(ch)}
-                    className="font-hanzi-body rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-base font-semibold text-[var(--accent)] transition-opacity hover:opacity-85"
+                    className="font-hanzi-body rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-base font-semibold text-[var(--accent)] transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45"
                   >
                     {ch}
                   </motion.button>
                 ))}
                 {result.hanzi_tokens.length > 1 && (
-                  <button
-                    type="button"
+                  <InspectHanziButton
+                    label="Bedah semua"
                     onClick={() => onInspectHanzi(result.hanzi_tokens.join(""))}
-                    className="text-sm font-medium text-[var(--text-secondary)] underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--accent)]"
-                  >
-                    Bedah semua &rarr;
-                  </button>
+                  />
                 )}
               </div>
             )}
@@ -335,6 +368,13 @@ export function SentenceStudioTab({
           </form>
         </SpotlightCard>
       </div>
+
+      <StudioHistoryBar<SentenceTranslateRequest, SentenceTranslateResponse>
+        module="translator"
+        refreshKey={historyRefreshKey}
+        onSelect={handleRestoreHistory}
+        onUnauthorized={onUnauthorized}
+      />
 
       <StudioErrorBanner message={errorMsg} onDismiss={() => setErrorMsg("")} />
 
@@ -371,11 +411,11 @@ export function SentenceStudioTab({
           </motion.div>
 
           {/* Hairline Bento 2 Kolom: Grammar Breakdown | Contoh Pembanding */}
-          <div className="grid gap-px overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--border-soft)] lg:grid-cols-2">
+          <div className="studio-bento-grid lg:grid-cols-2">
             {/* Grammar Breakdown */}
             <div className="bg-[var(--bg-canvas)]">
               <motion.div variants={resultUnfoldVariants} className="h-full">
-                <SpotlightCard variant="flush" className="h-full p-6 lg:p-8">
+                <SpotlightCard variant="flush" className="h-full p-6 lg:p-7">
                   <div className="border-b border-[var(--border-soft)] pb-4">
                     <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
                       Grammar Breakdown
@@ -408,14 +448,10 @@ export function SentenceStudioTab({
                             </p>
                           </div>
                           {containsCjk(cjkPart) && (
-                            <motion.button
-                              type="button"
-                              whileTap={{ scale: 0.96 }}
+                            <InspectHanziButton
+                              label="Bedah"
                               onClick={() => onInspectHanzi(cjkPart)}
-                              className="shrink-0 text-sm font-semibold text-[var(--accent)] transition-colors hover:text-[var(--accent-hover)]"
-                            >
-                              Bedah &rarr;
-                            </motion.button>
+                            />
                           )}
                         </motion.div>
                       );
@@ -428,7 +464,7 @@ export function SentenceStudioTab({
             {/* Contoh Kalimat Pembanding SQLite */}
             <div className="bg-[var(--bg-canvas)]">
               <motion.div variants={resultUnfoldVariants} className="h-full">
-                <SpotlightCard variant="flush" className="h-full p-6 lg:p-8">
+                <SpotlightCard variant="flush" className="h-full p-6 lg:p-7">
                   <div className="border-b border-[var(--border-soft)] pb-4">
                     <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
                       Contoh Kalimat Pembanding

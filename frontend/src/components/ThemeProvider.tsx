@@ -226,11 +226,55 @@ export function useTheme(): ThemeContextValue {
 export function ThemeToggle({
   compact = false,
   showLabel = false,
+  fullWidth = false,
 }: {
   compact?: boolean;
   showLabel?: boolean;
+  fullWidth?: boolean;
 }) {
   const { theme, toggleTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  if (fullWidth) {
+    const isDark = mounted && theme === "dark";
+    const label = !mounted ? "Tema" : isDark ? "Mode Terang" : "Mode Gelap";
+
+    return (
+      <button
+        type="button"
+        onClick={(e) => toggleTheme(e)}
+        title={isDark ? "Beralih ke Mode Terang" : "Beralih ke Mode Gelap"}
+        aria-label={label}
+        aria-pressed={isDark}
+        className="flex h-9 w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)]/70 px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+      >
+        <span className="inline-flex min-w-0 items-center gap-2">
+          {isDark ? (
+            <SunIcon className="h-4 w-4 shrink-0 text-amber-400" />
+          ) : (
+            <MoonIcon className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
+          )}
+          <span className="truncate whitespace-nowrap">{label}</span>
+        </span>
+        <span
+          aria-hidden="true"
+          className="flex h-4 w-7 shrink-0 items-center rounded-full border border-[var(--border-soft)] bg-[var(--bg-subtle)] p-0.5 transition-colors duration-150"
+        >
+          <span
+            className={`h-2.5 w-2.5 rounded-full transition-transform duration-150 ${
+              isDark
+                ? "translate-x-3 bg-[var(--accent)]"
+                : "translate-x-0 bg-[var(--text-muted)]"
+            }`}
+          />
+        </span>
+      </button>
+    );
+  }
 
   return (
     <button

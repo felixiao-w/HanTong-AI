@@ -5,18 +5,25 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { ShieldIcon, UtensilsIcon } from "@/components/Icons";
 import {
   containsCjk,
+  InspectHanziButton,
   RelaxedNoticeBanner,
   StudioErrorBanner,
+  StudioHistoryBar,
   StudioLoadingCard,
 } from "@/components/studio/StudioControls";
 import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { StatefulActionButton } from "@/components/ui/stateful-action-button";
-import { ApiError, decideCulinaryStudio } from "@/lib/api";
+import {
+  ApiError,
+  decideCulinaryStudio,
+  type StudioModuleHistoryDetail,
+} from "@/lib/api";
 import {
   resultContainerVariants,
   resultUnfoldVariants,
 } from "@/lib/motion";
 import type {
+  CulinaryDecideRequest,
   CulinaryDecideResponse,
   CulinaryDishItem,
   CulinaryRestriction,
@@ -64,6 +71,7 @@ export function CulinaryDeciderTab({
   ]);
 
   const [result, setResult] = useState<CulinaryDecideResponse | null>(null);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [justSucceeded, setJustSucceeded] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
@@ -100,6 +108,7 @@ export function CulinaryDeciderTab({
         main_ingredient: mainIngredient.trim() || null,
       });
       setResult(res);
+      setHistoryRefreshKey((k) => k + 1);
       setJustSucceeded(true);
       successTimerRef.current = window.setTimeout(() => {
         setJustSucceeded(false);
@@ -121,6 +130,49 @@ export function CulinaryDeciderTab({
     }
   }
 
+  function handleRestoreHistory(
+    detail: StudioModuleHistoryDetail<
+      CulinaryDecideRequest,
+      CulinaryDecideResponse
+    >
+  ) {
+    const req = detail.request || {};
+    if (
+      req.situation === "bingung_pilihkan" ||
+      req.situation === "makan_cepat" ||
+      req.situation === "rombongan"
+    ) {
+      setSituation(req.situation);
+    }
+    if (
+      req.taste === "any" ||
+      req.taste === "pedas" ||
+      req.taste === "gurih" ||
+      req.taste === "manis" ||
+      req.taste === "asam" ||
+      req.taste === "berkuah"
+    ) {
+      setTaste(req.taste);
+    }
+    setRestrictions(
+      Array.isArray(req.restrictions)
+        ? req.restrictions.filter(
+            (r): r is CulinaryRestriction =>
+              r === "no_pork" ||
+              r === "no_seafood" ||
+              r === "not_spicy" ||
+              r === "vegetarian"
+          )
+        : []
+    );
+    setMainIngredient(
+      typeof req.main_ingredient === "string" ? req.main_ingredient : ""
+    );
+    setErrorMsg("");
+    setJustSucceeded(false);
+    setResult(detail.response);
+  }
+
   return (
     <div className="space-y-6">
       {/* Decision Bar Ringkas */}
@@ -135,7 +187,7 @@ export function CulinaryDeciderTab({
               onChange={(e) =>
                 setSituation(e.target.value as CulinarySituation)
               }
-              className="studio-select h-12 w-full"
+              className="studio-select h-11 w-full"
             >
               {SITUATION_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -150,7 +202,7 @@ export function CulinaryDeciderTab({
               aria-label="Profil Rasa"
               value={taste}
               onChange={(e) => setTaste(e.target.value as CulinaryTaste)}
-              className="studio-select h-12 w-full"
+              className="studio-select h-11 w-full"
             >
               {TASTE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -166,7 +218,7 @@ export function CulinaryDeciderTab({
               value={mainIngredient}
               onChange={(e) => setMainIngredient(e.target.value)}
               placeholder="Bahan opsional (ayam, tahu...)"
-              className="studio-input h-12 px-3.5 text-sm"
+              className="studio-input h-11 px-3.5 text-sm"
             />
           </div>
 
@@ -203,10 +255,10 @@ export function CulinaryDeciderTab({
                 aria-pressed={active}
                 whileTap={{ scale: 0.96 }}
                 onClick={() => toggleRestriction(opt.value)}
-                className={`h-9 rounded-xl px-3.5 text-sm font-medium transition-colors ${
+                className={`h-9 rounded-xl border px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45 ${
                   active
-                    ? "bg-[var(--ok-bg)] text-[var(--ok-text)] ring-1 ring-[var(--ok-border)]"
-                    : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                    : "border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {active ? "✓ " : ""}
@@ -218,6 +270,13 @@ export function CulinaryDeciderTab({
           </form>
         </SpotlightCard>
       </div>
+
+      <StudioHistoryBar<CulinaryDecideRequest, CulinaryDecideResponse>
+        module="culinary"
+        refreshKey={historyRefreshKey}
+        onSelect={handleRestoreHistory}
+        onUnauthorized={onUnauthorized}
+      />
 
       <StudioErrorBanner message={errorMsg} onDismiss={() => setErrorMsg("")} />
 
@@ -238,7 +297,7 @@ export function CulinaryDeciderTab({
 
           {/* 1 Hero Verdict Card (Paket Keputusan Final + Keamanan + Alasan Agen) */}
           <motion.div variants={resultUnfoldVariants}>
-            <SpotlightCard variant="elevated" className="p-6 lg:p-8">
+            <SpotlightCard variant="elevated" className="p-6 lg:p-7">
             <div className="flex flex-wrap items-center gap-2.5 border-b border-[var(--border-soft)] pb-4">
               <span className="studio-micro-label text-[var(--accent)]">
                 Paket Keputusan Final
@@ -251,7 +310,7 @@ export function CulinaryDeciderTab({
 
             {result.primary_dish ? (
               <div
-                className={`mt-5 grid gap-px overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--border-soft)] ${
+                className={`studio-bento-grid mt-5 ${
                   result.companion_dish ? "md:grid-cols-2" : "md:grid-cols-1"
                 }`}
               >
@@ -291,7 +350,7 @@ export function CulinaryDeciderTab({
           {/* Daftar Kandidat Aman */}
           {result.items.length > 0 && (
             <motion.div variants={resultUnfoldVariants}>
-              <SpotlightCard variant="surface" className="p-6 lg:p-8">
+              <SpotlightCard variant="surface" className="p-6 lg:p-7">
               <div className="border-b border-[var(--border-soft)] pb-4">
                 <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
                   Kandidat Aman Lainnya (
@@ -328,14 +387,9 @@ export function CulinaryDeciderTab({
                     </div>
 
                     {containsCjk(item.dish_zh) && (
-                      <motion.button
-                        type="button"
-                        whileTap={{ scale: 0.96 }}
+                      <InspectHanziButton
                         onClick={() => onInspectHanzi(item.dish_zh)}
-                        className="shrink-0 text-sm font-semibold text-[var(--accent)] transition-colors hover:text-[var(--accent-hover)]"
-                      >
-                        Bedah Hanzi &#8599;
-                      </motion.button>
+                      />
                     )}
                   </div>
                 ))}
@@ -414,13 +468,7 @@ function VerdictDishBlock({
 
       {containsCjk(dish.dish_zh) && (
         <div className="mt-4 flex justify-end">
-          <button
-            type="button"
-            onClick={() => onInspectHanzi(dish.dish_zh)}
-            className="text-sm font-semibold text-[var(--accent)] transition-colors hover:text-[var(--accent-hover)]"
-          >
-            Bedah Hanzi &#8599;
-          </button>
+          <InspectHanziButton onClick={() => onInspectHanzi(dish.dish_zh)} />
         </div>
       )}
       </div>

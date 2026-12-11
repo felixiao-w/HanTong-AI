@@ -2,6 +2,7 @@
 
 import {
   ArrowRight,
+  ArrowUp,
   BookOpen,
   Database,
   Film,
@@ -25,8 +26,17 @@ import {
 } from "@/components/ui/spotlight-card";
 import { TransitionLink } from "@/components/ui/transition-link";
 import { getMe } from "@/lib/api";
-import { clearToken, hasToken } from "@/lib/auth";
+import { clearCachedUser, setCachedUser } from "@/lib/auth";
 import type { StudioTabId } from "@/types/api";
+
+const HERO_ROTATING_PHRASES = [
+  "Uji Ingatan, Taklukkan HSK",
+  "Segores Tinta, Seutuh Makna",
+  "Jernih Kata, Tenang Nada",
+  "Belajar Lewat Layar & Cerita",
+  "Mengenal Bahasa dari Rasa",
+  "Cermat Memilih, Bijak Belanja",
+];
 
 const DIFFERENTIATORS = [
   {
@@ -318,16 +328,19 @@ export default function LandingPage() {
   useEffect(() => {
     let active = true;
 
-    if (hasToken()) {
-      getMe({ silent: true })
-        .then(() => {
-          if (active) setIsAuthenticated(true);
-        })
-        .catch(() => {
-          clearToken();
-          if (active) setIsAuthenticated(false);
-        });
-    }
+    getMe({ silent: true })
+      .then((user) => {
+        if (active) {
+          setCachedUser(user);
+          setIsAuthenticated(true);
+        }
+      })
+      .catch(() => {
+        clearCachedUser();
+        if (active) {
+          setIsAuthenticated(false);
+        }
+      });
 
     return () => {
       active = false;
@@ -335,6 +348,16 @@ export default function LandingPage() {
   }, []);
 
   const primaryHref = isAuthenticated ? "/studio" : "/login";
+
+  function scrollToTop() {
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({
+      top: 0,
+      behavior: prefersReducedMotion ? "auto" : "smooth",
+    });
+  }
 
   return (
     <div className="min-h-screen bg-[var(--bg-shell)] text-[var(--text-primary)]">
@@ -382,6 +405,8 @@ export default function LandingPage() {
       <ScrollExpandMedia
         mediaType="custom"
         title="HanTong Interactive Studio"
+        rotatingPhrases={HERO_ROTATING_PHRASES}
+        rotatingIntervalMs={2100}
         subtitle="Ruang kerja pintar untuk belajar Mandarin, bedah aksara, dan keputusan harian."
         scrollToExpand="Scroll untuk membuka Studio ↓"
         customBackground={<HeroEditorialBackdrop />}
@@ -549,7 +574,7 @@ export default function LandingPage() {
           </div>
         </div>
 
-        {/* Minimalist 1-Line Footer */}
+        {/* Minimalist 1-Line Footer + Penanda Akhir Halaman */}
         <footer className="border-t border-[var(--border-soft)] bg-[var(--bg-canvas)]">
           <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3 px-5 py-6 text-sm text-[var(--text-muted)] sm:px-8">
             <div className="flex items-center gap-3">
@@ -565,6 +590,35 @@ export default function LandingPage() {
               </p>
             </div>
           </div>
+
+          <ScrollLinkedReveal index={0} isBottomEdge bottomMargin="-4%">
+            <div className="mx-auto flex max-w-[1280px] flex-col items-center gap-3.5 px-5 pt-2 pb-10 text-center sm:px-8">
+              <div
+                aria-hidden="true"
+                className="h-px w-full max-w-xs bg-gradient-to-r from-transparent via-[var(--border-strong)] to-transparent"
+              />
+              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs text-[var(--text-muted)]">
+                <span
+                  aria-hidden="true"
+                  className="font-hanzi-display inline-flex h-7 items-center justify-center rounded-lg border border-[#C23B2B]/30 bg-[var(--accent-soft)] px-2 text-xs font-bold leading-none text-[var(--accent)] dark:border-[#E05242]/35"
+                >
+                  汉通
+                </span>
+                <span>Akhir halaman &middot; Mulai berlatih di Studio</span>
+                <button
+                  type="button"
+                  onClick={scrollToTop}
+                  className="group inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C23B2B]/40 dark:focus-visible:ring-[#E05242]/40"
+                >
+                  <span>Kembali ke atas</span>
+                  <ArrowUp
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 transition-transform duration-150 group-hover:-translate-y-0.5"
+                  />
+                </button>
+              </div>
+            </div>
+          </ScrollLinkedReveal>
         </footer>
       </ScrollExpandMedia>
     </div>

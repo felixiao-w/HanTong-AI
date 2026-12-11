@@ -6,8 +6,10 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useState,
   type ReactNode,
 } from "react";
+import { SharedAxisText } from "@/components/ui/shared-axis-text";
 
 export interface ScrollExpandMediaProps {
   mediaType?: "video" | "image" | "custom";
@@ -20,6 +22,8 @@ export interface ScrollExpandMediaProps {
   subtitle?: string;
   scrollToExpand?: string;
   textBlend?: boolean;
+  rotatingPhrases?: string[];
+  rotatingIntervalMs?: number;
   customMedia?: ReactNode | ((progress: number) => ReactNode);
   customBackground?: ReactNode;
   children?: ReactNode;
@@ -86,12 +90,18 @@ export function ScrollExpandMedia({
   subtitle,
   scrollToExpand = "Scroll untuk membuka Studio ↓",
   textBlend = false,
+  rotatingPhrases,
+  rotatingIntervalMs = 2100,
   customMedia,
   customBackground,
   children,
 }: ScrollExpandMediaProps) {
+  const [isTitleHovered, setIsTitleHovered] = useState<boolean>(false);
+  const [isScrolled, setIsScrolled] = useState<boolean>(false);
+
   const isMobileRef = useRef<boolean>(false);
   const reducedMotionRef = useRef<boolean>(false);
+  const isScrolledRef = useRef<boolean>(false);
   const lastAnimPRef = useRef<number>(-1);
   const lastExitFadeRef = useRef<number>(-1);
   const trackTravelRef = useRef<number>(1);
@@ -128,6 +138,15 @@ export function ScrollExpandMedia({
         return;
       }
       lastAnimPRef.current = p;
+
+      const nextScrolled = p > 0.02;
+      if (nextScrolled !== isScrolledRef.current) {
+        isScrolledRef.current = nextScrolled;
+        setIsScrolled(nextScrolled);
+        if (nextScrolled) {
+          setIsTitleHovered(false);
+        }
+      }
 
       const mobile = isMobileRef.current;
       const backdropOpacity = Math.max(0.25, 1 - p * 0.65);
@@ -394,6 +413,9 @@ export function ScrollExpandMedia({
   const words = title ? title.trim().split(/\s+/) : [];
   const firstWord = words[0] ?? "";
   const restOfTitle = words.slice(1).join(" ");
+  const hasRotatingPhrases = Boolean(
+    rotatingPhrases && rotatingPhrases.length > 0
+  );
   const scrollToExpandLabel = scrollToExpand
     ? scrollToExpand.replace(/\s*↓\s*$/, "")
     : "";
@@ -453,28 +475,64 @@ export function ScrollExpandMedia({
               ref={headerRef}
               className="pointer-events-none absolute inset-x-0 top-6 z-20 flex flex-col items-center text-center will-change-transform md:top-8 lg:top-9"
             >
-              {title && (
-                <h1
-                  className={`flex flex-wrap items-baseline justify-center gap-x-3 gap-y-0.5 font-sans text-4xl font-extrabold leading-[1.08] tracking-tight md:flex-nowrap md:text-5xl lg:text-6xl ${
-                    textBlend ? "mix-blend-difference" : ""
-                  }`}
-                >
-                  <span
-                    ref={titleLeftRef}
-                    className="inline-block text-[var(--accent)] will-change-transform md:whitespace-nowrap"
+              {title &&
+                (hasRotatingPhrases ? (
+                  <h1
+                    onMouseEnter={() => setIsTitleHovered(true)}
+                    onMouseLeave={() => setIsTitleHovered(false)}
+                    className={`flex flex-col items-center justify-center gap-y-1 font-sans text-[clamp(1.125rem,4.9vw,1.875rem)] font-extrabold leading-[1.15] tracking-tight md:flex-row md:items-center md:gap-x-3.5 md:text-[clamp(1.5rem,2.85vw,2.95rem)] ${
+                      isScrolled ? "pointer-events-none" : "pointer-events-auto"
+                    } ${textBlend ? "mix-blend-difference" : ""}`}
                   >
-                    {firstWord}
-                  </span>
-                  {restOfTitle && (
+                    {firstWord && (
+                      <span
+                        ref={titleLeftRef}
+                        className="inline-flex items-center gap-x-3 py-[0.08em] will-change-transform md:gap-x-3.5 md:whitespace-nowrap"
+                      >
+                        <span className="text-[var(--accent)]">
+                          {firstWord}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="hidden font-light text-[var(--text-muted)] opacity-60 md:inline"
+                        >
+                          &mdash;
+                        </span>
+                      </span>
+                    )}
                     <span
                       ref={titleRightRef}
-                      className="inline-block text-[var(--text-primary)] will-change-transform md:whitespace-nowrap"
+                      className="inline-flex items-center text-[var(--text-primary)] will-change-transform md:whitespace-nowrap"
                     >
-                      {restOfTitle}
+                      <SharedAxisText
+                        phrases={rotatingPhrases!}
+                        intervalMs={rotatingIntervalMs}
+                        paused={isTitleHovered || isScrolled}
+                      />
                     </span>
-                  )}
-                </h1>
-              )}
+                  </h1>
+                ) : (
+                  <h1
+                    className={`flex flex-wrap items-baseline justify-center gap-x-3 gap-y-0.5 font-sans text-4xl font-extrabold leading-[1.08] tracking-tight md:flex-nowrap md:text-5xl lg:text-6xl ${
+                      textBlend ? "mix-blend-difference" : ""
+                    }`}
+                  >
+                    <span
+                      ref={titleLeftRef}
+                      className="inline-block text-[var(--accent)] will-change-transform md:whitespace-nowrap"
+                    >
+                      {firstWord}
+                    </span>
+                    {restOfTitle && (
+                      <span
+                        ref={titleRightRef}
+                        className="inline-block text-[var(--text-primary)] will-change-transform md:whitespace-nowrap"
+                      >
+                        {restOfTitle}
+                      </span>
+                    )}
+                  </h1>
+                ))}
 
               {subtitle && (
                 <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-[var(--text-secondary)] md:text-base">

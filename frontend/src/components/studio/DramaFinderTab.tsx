@@ -6,17 +6,28 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { FilmIcon, StarIcon } from "@/components/Icons";
 import {
   RelaxedNoticeBanner,
+  StudioEmptyState,
   StudioErrorBanner,
+  StudioHistoryBar,
   StudioLoadingCard,
+  StudioPresetStrip,
 } from "@/components/studio/StudioControls";
 import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { StatefulActionButton } from "@/components/ui/stateful-action-button";
-import { ApiError, recommendDramasStudio } from "@/lib/api";
+import {
+  ApiError,
+  recommendDramasStudio,
+  type StudioModuleHistoryDetail,
+} from "@/lib/api";
 import {
   resultContainerVariants,
   resultUnfoldVariants,
 } from "@/lib/motion";
-import type { DramaRecommendResponse, DramaTimeBudget } from "@/types/api";
+import type {
+  DramaRecommendRequest,
+  DramaRecommendResponse,
+  DramaTimeBudget,
+} from "@/types/api";
 
 interface DramaFinderTabProps {
   onUnauthorized: () => void;
@@ -69,6 +80,7 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
   const [minRating, setMinRating] = useState<string>("");
 
   const [result, setResult] = useState<DramaRecommendResponse | null>(null);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [justSucceeded, setJustSucceeded] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
@@ -99,6 +111,7 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
         min_rating: minRating ? Number(minRating) : null,
       });
       setResult(res);
+      setHistoryRefreshKey((k) => k + 1);
       setJustSucceeded(true);
       successTimerRef.current = window.setTimeout(() => {
         setJustSucceeded(false);
@@ -125,6 +138,34 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
     void runRecommend();
   }
 
+  function handleRestoreHistory(
+    detail: StudioModuleHistoryDetail<
+      DramaRecommendRequest,
+      DramaRecommendResponse
+    >
+  ) {
+    const req = detail.request || {};
+    if (
+      req.time_budget === "movie" ||
+      req.time_budget === "short_series" ||
+      req.time_budget === "marathon" ||
+      req.time_budget === "any"
+    ) {
+      setTimeBudget(req.time_budget);
+    }
+    setMood(typeof req.mood === "string" ? req.mood : "");
+    setGenre(typeof req.genre === "string" ? req.genre : "");
+    setRegion(typeof req.region === "string" ? req.region : "");
+    setMinRating(
+      req.min_rating != null && Number.isFinite(Number(req.min_rating))
+        ? Number(req.min_rating).toFixed(1)
+        : ""
+    );
+    setErrorMsg("");
+    setJustSucceeded(false);
+    setResult(detail.response);
+  }
+
   return (
     <div className="space-y-6">
       {/* Command Filter Strip ala Wirecutter */}
@@ -132,14 +173,14 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
         <SpotlightCard variant="elevated" className="p-6 lg:p-7">
           <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="flex flex-1 items-center gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-3 py-1 transition-colors focus-within:border-[var(--accent)] focus-within:bg-[var(--bg-canvas)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+          <div className="studio-search-shell flex-1 gap-3 px-3.5">
             <FilmIcon className="h-5 w-5 shrink-0 text-[var(--text-muted)]" />
             <input
               type="text"
               value={mood}
               onChange={(e) => setMood(e.target.value)}
               placeholder="Ceritakan mood saat ini: ringan anti-stres, misteri tegang..."
-              className="h-11 w-full bg-transparent text-[15px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+              className="h-full w-full bg-transparent text-[15px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
             />
           </div>
 
@@ -160,27 +201,15 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
 
         {/* Preset Mood + 4 Inline Dropdowns */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border-soft)] pt-4">
-          <p className="text-sm text-[var(--text-muted)]">
-            Mood:{" "}
-            {MOOD_PRESETS.map((preset, idx) => (
-              <span key={preset}>
-                <button
-                  type="button"
-                  onClick={() => setMood(preset)}
-                  className={`transition-colors hover:text-[var(--accent)] ${
-                    mood === preset
-                      ? "font-semibold text-[var(--accent)] underline underline-offset-4"
-                      : "text-[var(--text-secondary)]"
-                  }`}
-                >
-                  {preset}
-                </button>
-                {idx < MOOD_PRESETS.length - 1 && (
-                  <span className="mx-2 text-[var(--text-muted)]">&middot;</span>
-                )}
-              </span>
-            ))}
-          </p>
+          <StudioPresetStrip
+            label="Mood"
+            activeValue={mood}
+            items={MOOD_PRESETS.map((preset) => ({
+              label: preset,
+              value: preset,
+              onClick: () => setMood(preset),
+            }))}
+          />
 
           <div className="flex flex-wrap items-center gap-2.5">
             <select
@@ -241,6 +270,13 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
         </SpotlightCard>
       </div>
 
+      <StudioHistoryBar<DramaRecommendRequest, DramaRecommendResponse>
+        module="drama"
+        refreshKey={historyRefreshKey}
+        onSelect={handleRestoreHistory}
+        onUnauthorized={onUnauthorized}
+      />
+
       <StudioErrorBanner message={errorMsg} onDismiss={() => setErrorMsg("")} />
 
       {isLoading && !result && (
@@ -264,7 +300,7 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
 
           {/* Ringkasan Mood */}
           <motion.div variants={resultUnfoldVariants}>
-            <SpotlightCard variant="inset" className="p-6">
+            <SpotlightCard variant="inset" className="p-6 lg:p-7">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 Ringkasan
               </h3>
@@ -282,13 +318,11 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
           </div>
 
           {result.items.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] p-10 text-center text-sm text-[var(--text-muted)]">
-              Belum ada tontonan yang cocok dengan kriteria ini.
-            </div>
+            <StudioEmptyState message="Belum ada tontonan yang cocok dengan kriteria ini." />
           ) : (
             <motion.div
               variants={resultContainerVariants}
-              className={`grid gap-px overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--border-soft)] ${
+              className={`studio-bento-grid ${
                 result.items.length === 1
                   ? "md:grid-cols-1"
                   : result.items.length === 2

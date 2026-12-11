@@ -5,19 +5,27 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { ShieldIcon, ShoppingBagIcon, StarIcon } from "@/components/Icons";
 import {
   RelaxedNoticeBanner,
+  StudioEmptyState,
   StudioErrorBanner,
+  StudioHistoryBar,
   StudioLoadingCard,
+  StudioPresetStrip,
+  StudioSegmentedControl,
 } from "@/components/studio/StudioControls";
 import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { StatefulActionButton } from "@/components/ui/stateful-action-button";
-import { adviseShoppingStudio, ApiError } from "@/lib/api";
+import {
+  adviseShoppingStudio,
+  ApiError,
+  type StudioModuleHistoryDetail,
+} from "@/lib/api";
 import {
   CARD_SPRING,
-  PILL_SPRING,
   resultContainerVariants,
   resultUnfoldVariants,
 } from "@/lib/motion";
 import type {
+  ShoppingAdviseRequest,
   ShoppingAdviseResponse,
   ShoppingMode,
   ShoppingPriority,
@@ -70,6 +78,7 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
   const [priority, setPriority] = useState<ShoppingPriority>("safe_trusted");
 
   const [result, setResult] = useState<ShoppingAdviseResponse | null>(null);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [justSucceeded, setJustSucceeded] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
@@ -107,6 +116,7 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
         priority,
       });
       setResult(res);
+      setHistoryRefreshKey((k) => k + 1);
       setJustSucceeded(true);
       successTimerRef.current = window.setTimeout(() => {
         setJustSucceeded(false);
@@ -133,6 +143,31 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
     void runAdvise();
   }
 
+  function handleRestoreHistory(
+    detail: StudioModuleHistoryDetail<
+      ShoppingAdviseRequest,
+      ShoppingAdviseResponse
+    >
+  ) {
+    const req = detail.request || {};
+    if (req.mode === "single_best" || req.mode === "budget_bundle") {
+      setMode(req.mode);
+    }
+    setMaxBudget(
+      req.max_budget != null && Number.isFinite(Number(req.max_budget))
+        ? String(req.max_budget)
+        : "150"
+    );
+    setCategory(typeof req.category === "string" ? req.category : "");
+    setKeyword(typeof req.keyword === "string" ? req.keyword : "");
+    if (req.priority === "safe_trusted" || req.priority === "max_savings") {
+      setPriority(req.priority);
+    }
+    setErrorMsg("");
+    setJustSucceeded(false);
+    setResult(detail.response);
+  }
+
   const budgetUsedPercent =
     result && result.max_budget > 0
       ? Math.min(100, Math.round((result.bundle_total / result.max_budget) * 100))
@@ -145,59 +180,27 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
         <SpotlightCard variant="elevated" className="p-6 lg:p-7">
           <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-soft)] pb-4">
-          <div className="studio-segmented">
-            {(
-              [
-                { id: "single_best", label: "1 Terbaik" },
-                { id: "budget_bundle", label: "Paket Budget" },
-              ] as { id: ShoppingMode; label: string }[]
-            ).map((tab) => {
-              const active = mode === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setMode(tab.id)}
-                  className={`relative h-10 rounded-xl px-4 text-sm font-semibold transition-colors ${
-                    active
-                      ? "text-[var(--text-primary)]"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {active && (
-                    <motion.div
-                      layoutId="shopping-mode-pill"
-                      transition={PILL_SPRING}
-                      className="pointer-events-none absolute inset-0 rounded-xl bg-[var(--bg-canvas)] shadow-sm ring-1 ring-[var(--border-soft)]"
-                    />
-                  )}
-                  <span className="relative z-10">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <StudioSegmentedControl
+            ariaLabel="Mode Belanja"
+            layoutId="shopping-mode-pill"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "single_best", label: "1 Terbaik" },
+              { value: "budget_bundle", label: "Paket Budget" },
+            ]}
+          />
 
-          <p className="text-sm text-[var(--text-muted)]">
-            Budget cepat:{" "}
-            {BUDGET_PRESETS.map((val, idx) => (
-              <span key={val}>
-                <button
-                  type="button"
-                  onClick={() => setMaxBudget(String(val))}
-                  className={`font-mono-nums transition-colors hover:text-[var(--accent)] ${
-                    maxBudget === String(val)
-                      ? "font-bold text-[var(--accent)] underline underline-offset-4"
-                      : "text-[var(--text-secondary)]"
-                  }`}
-                >
-                  &le;{val}
-                </button>
-                {idx < BUDGET_PRESETS.length - 1 && (
-                  <span className="mx-2 text-[var(--text-muted)]">&middot;</span>
-                )}
-              </span>
-            ))}
-          </p>
+          <StudioPresetStrip
+            label="Budget cepat"
+            activeValue={maxBudget}
+            className="font-mono-nums"
+            items={BUDGET_PRESETS.map((val) => ({
+              label: `≤${val}`,
+              value: String(val),
+              onClick: () => setMaxBudget(String(val)),
+            }))}
+          />
         </div>
 
         <div className="grid gap-3 sm:grid-cols-12">
@@ -216,7 +219,7 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
               required
               value={maxBudget}
               onChange={(e) => setMaxBudget(e.target.value)}
-              className="studio-input font-mono-nums h-12 px-3.5 text-base font-bold"
+              className="studio-input font-mono-nums h-11 px-3.5 text-base font-bold"
             />
           </div>
 
@@ -231,7 +234,7 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
               id="shopping-category"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="studio-select h-12 w-full"
+              className="studio-select h-11 w-full"
             >
               <option value="">Semua Kategori</option>
               {CATEGORY_OPTIONS.map((cat) => (
@@ -255,7 +258,7 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               placeholder="wireless, termos, teh..."
-              className="studio-input h-12 px-3.5 text-sm"
+              className="studio-input h-11 px-3.5 text-sm"
             />
           </div>
 
@@ -270,7 +273,7 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
               id="shopping-priority"
               value={priority}
               onChange={(e) => setPriority(e.target.value as ShoppingPriority)}
-              className="studio-select h-12 w-full"
+              className="studio-select h-11 w-full"
             >
               <option value="safe_trusted">Teruji &amp; Aman</option>
               <option value="max_savings">Hemat Maksimal</option>
@@ -296,6 +299,13 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
           </form>
         </SpotlightCard>
       </div>
+
+      <StudioHistoryBar<ShoppingAdviseRequest, ShoppingAdviseResponse>
+        module="shopping"
+        refreshKey={historyRefreshKey}
+        onSelect={handleRestoreHistory}
+        onUnauthorized={onUnauthorized}
+      />
 
       <StudioErrorBanner message={errorMsg} onDismiss={() => setErrorMsg("")} />
 
@@ -375,13 +385,11 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
           </div>
 
           {result.items.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] p-10 text-center text-sm text-[var(--text-muted)]">
-              Tidak ada produk yang harganya masuk dalam budget tersebut.
-            </div>
+            <StudioEmptyState message="Tidak ada produk yang harganya masuk dalam budget tersebut." />
           ) : (
             <motion.div
               variants={resultContainerVariants}
-              className={`grid gap-px overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--border-soft)] ${
+              className={`studio-bento-grid ${
                 result.items.length === 1
                   ? "md:grid-cols-1"
                   : result.items.length === 2

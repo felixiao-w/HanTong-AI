@@ -2,11 +2,19 @@
 .env
 .env.local
 .env.*.local
+!.env.example
+!frontend/.env.local.example
 
 # SQLite databases
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
+*.sqlite-wal
+*.sqlite-shm
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 backend/mandarin.db
 
 # Python cache & build artifacts
@@ -15,18 +23,18 @@ __pycache__/
 *$py.class
 *.so
 .Python
-build/
+/build/
 develop-eggs/
-dist/
+/dist/
 downloads/
-eggs/
+/eggs/
 .eggs/
 /lib/
 /lib64/
-parts/
-sdist/
-var/
-wheels/
+/parts/
+/sdist/
+/var/
+/wheels/
 *.egg-info/
 .installed.cfg
 *.egg
@@ -53,7 +61,9 @@ node_modules/
 frontend/node_modules/
 .next/
 frontend/.next/
-out/
+/out/
+frontend/out/
+*.tsbuildinfo
 
 # Local caches & OS / editor files
 .cache/
@@ -66,6 +76,4 @@ Thumbs.db
 
 # Large unprocessed raw datasets (final CSVs in data/ are tracked in Git)
 raw_data/
-frontend/tsconfig.tsbuildinfo
-frontend/tsconfig.tsbuildinfo
-frontend/tsconfig.tsbuildinfo
+!data/*.csv

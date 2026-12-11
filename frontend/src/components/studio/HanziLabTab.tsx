@@ -4,22 +4,37 @@ import { motion } from "framer-motion";
 import { PenTool } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
+  StudioEmptyState,
   StudioErrorBanner,
+  StudioHistoryBar,
   StudioLoadingCard,
+  StudioPresetStrip,
+  StudioSegmentedControl,
 } from "@/components/studio/StudioControls";
 import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { StatefulActionButton } from "@/components/ui/stateful-action-button";
-import { analyzeHanziStudio, ApiError } from "@/lib/api";
 import {
-  PILL_SPRING,
+  analyzeHanziStudio,
+  ApiError,
+  type StudioModuleHistoryDetail,
+} from "@/lib/api";
+import {
   resultContainerVariants,
   resultUnfoldVariants,
 } from "@/lib/motion";
-import type { HanziAnalyzeResponse, HanziMode } from "@/types/api";
+import type {
+  HanziAnalyzeRequest,
+  HanziAnalyzeResponse,
+  HanziMode,
+} from "@/types/api";
 
 interface HanziLabTabProps {
   showPinyin: boolean;
-  relayRequest: { chars: string; nonce: number } | null;
+  relayRequest: {
+    chars: string;
+    nonce: number;
+    mode?: "inspect" | "compare";
+  } | null;
   onRelayConsumed?: (nonce: number) => void;
   onUnauthorized: () => void;
 }
@@ -59,6 +74,7 @@ export function HanziLabTab({
   const [etymologyType, setEtymologyType] = useState<string>("");
 
   const [result, setResult] = useState<HanziAnalyzeResponse | null>(null);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [justSucceeded, setJustSucceeded] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
@@ -109,6 +125,7 @@ export function HanziLabTab({
           show_pinyin: showPinyin,
         });
         setResult(res);
+        setHistoryRefreshKey((k) => k + 1);
         setJustSucceeded(true);
         successTimerRef.current = window.setTimeout(() => {
           setJustSucceeded(false);
@@ -151,10 +168,16 @@ export function HanziLabTab({
       return;
     }
     lastHandledNonceRef.current = relayRequest.nonce;
-    setSubMode("inspect");
-    setCharacters(relayRequest.chars);
+    const targetMode: HanziMode =
+      relayRequest.mode === "compare" ? "compare" : "inspect";
+    setSubMode(targetMode);
+    if (targetMode === "compare") {
+      setCompareChars(relayRequest.chars);
+    } else {
+      setCharacters(relayRequest.chars);
+    }
     onRelayConsumed?.(relayRequest.nonce);
-    void runAnalysis({ mode: "inspect", chars: relayRequest.chars });
+    void runAnalysis({ mode: targetMode, chars: relayRequest.chars });
   }, [relayRequest, runAnalysis, onRelayConsumed]);
 
   function handleSubmit(e: FormEvent) {
@@ -162,64 +185,67 @@ export function HanziLabTab({
     void runAnalysis();
   }
 
+  function handleRestoreHistory(
+    detail: StudioModuleHistoryDetail<HanziAnalyzeRequest, HanziAnalyzeResponse>
+  ) {
+    const req = detail.request || {};
+    const restoredMode: HanziMode =
+      req.mode === "compare" || req.mode === "filter" ? req.mode : "inspect";
+    setSubMode(restoredMode);
+    if (restoredMode === "compare") {
+      setCompareChars(req.characters ?? "");
+    } else if (restoredMode === "inspect") {
+      setCharacters(req.characters ?? "");
+    } else {
+      setRadical(req.radical ?? "");
+      setMinStrokes(req.min_strokes != null ? String(req.min_strokes) : "");
+      setMaxStrokes(req.max_strokes != null ? String(req.max_strokes) : "");
+      setEtymologyType(req.etymology_type ?? "");
+    }
+    setErrorMsg("");
+    setJustSucceeded(false);
+    setResult(detail.response);
+  }
+
   return (
     <div className="space-y-6">
       {/* Control Strip dengan Spring Slider */}
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="studio-segmented">
-            {(
-              [
-                { id: "inspect", label: "Bedah" },
-                { id: "compare", label: "Bandingkan" },
-                { id: "filter", label: "Filter" },
-              ] as { id: HanziMode; label: string }[]
-            ).map((tab) => {
-              const active = subMode === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setSubMode(tab.id)}
-                  className={`relative h-10 rounded-xl px-4 text-sm font-semibold transition-colors ${
-                    active
-                      ? "text-[var(--text-primary)]"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {active && (
-                    <motion.div
-                      layoutId="hanzi-submode-pill"
-                      transition={PILL_SPRING}
-                      className="pointer-events-none absolute inset-0 rounded-xl bg-[var(--bg-canvas)] shadow-sm ring-1 ring-[var(--border-soft)]"
-                    />
-                  )}
-                  <span className="relative z-10">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <StudioSegmentedControl
+            ariaLabel="Mode Analisis Hanzi"
+            layoutId="hanzi-submode-pill"
+            value={subMode}
+            onChange={setSubMode}
+            options={[
+              { value: "inspect", label: "Bedah" },
+              { value: "compare", label: "Bandingkan" },
+              { value: "filter", label: "Filter" },
+            ]}
+          />
         </div>
 
         {/* Hero Search Bar (Bedah & Bandingkan) */}
         {subMode !== "filter" ? (
           <div className="space-y-2.5">
-            <div className="flex items-center gap-2.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] p-2 transition-colors focus-within:border-[var(--accent)] focus-within:bg-[var(--bg-canvas)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
-              <input
-                type="text"
-                value={subMode === "inspect" ? characters : compareChars}
-                onChange={(e) =>
-                  subMode === "inspect"
-                    ? setCharacters(e.target.value)
-                    : setCompareChars(e.target.value)
-                }
-                placeholder={
-                  subMode === "inspect"
-                    ? "Ketik satu atau beberapa karakter Hanzi, misal: 麻婆豆腐"
-                    : "Masukkan 2–4 karakter mirip untuk dibandingkan, misal: 大太犬"
-                }
-                className="font-hanzi-body h-12 w-full bg-transparent px-3.5 text-lg text-[var(--text-primary)] outline-none placeholder:font-sans placeholder:text-sm placeholder:text-[var(--text-muted)]"
-              />
+            <div className="flex items-center gap-2.5">
+              <div className="studio-search-shell flex-1 px-3.5">
+                <input
+                  type="text"
+                  value={subMode === "inspect" ? characters : compareChars}
+                  onChange={(e) =>
+                    subMode === "inspect"
+                      ? setCharacters(e.target.value)
+                      : setCompareChars(e.target.value)
+                  }
+                  placeholder={
+                    subMode === "inspect"
+                      ? "Ketik satu atau beberapa karakter Hanzi, misal: 麻婆豆腐"
+                      : "Masukkan 2–4 karakter mirip untuk dibandingkan, misal: 大太犬"
+                  }
+                  className="font-hanzi-body h-full w-full bg-transparent text-base text-[var(--text-primary)] outline-none placeholder:font-sans placeholder:text-sm placeholder:text-[var(--text-muted)]"
+                />
+              </div>
               <StatefulActionButton
                 type="submit"
                 variant="primary"
@@ -236,34 +262,24 @@ export function HanziLabTab({
             </div>
 
             {subMode === "compare" && (
-              <p className="text-sm text-[var(--text-muted)]">
-                Coba bandingkan:{" "}
-                {COMPARE_PRESETS.map((preset, idx) => (
-                  <span key={preset}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCompareChars(preset);
-                        void runAnalysis({ mode: "compare", chars: preset });
-                      }}
-                      className="font-hanzi-body text-base font-semibold text-[var(--text-secondary)] underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--accent)]"
-                    >
-                      {preset}
-                    </button>
-                    {idx < COMPARE_PRESETS.length - 1 && (
-                      <span className="mx-2 text-[var(--text-muted)]">
-                        &middot;
-                      </span>
-                    )}
-                  </span>
-                ))}
-              </p>
+              <StudioPresetStrip
+                label="Coba bandingkan"
+                activeValue={compareChars}
+                items={COMPARE_PRESETS.map((preset) => ({
+                  label: preset,
+                  value: preset,
+                  onClick: () => {
+                    setCompareChars(preset);
+                    void runAnalysis({ mode: "compare", chars: preset });
+                  },
+                }))}
+              />
             )}
           </div>
         ) : (
           /* Baris Filter Ringkas */
           <div>
-            <SpotlightCard variant="surface" className="space-y-3 p-6">
+            <SpotlightCard variant="surface" className="space-y-3 p-6 lg:p-7">
             <div className="grid gap-4 sm:grid-cols-5">
               <div>
                 <label className="studio-micro-label mb-1.5 block">
@@ -337,33 +353,26 @@ export function HanziLabTab({
               </div>
             </div>
 
-            <p className="text-sm text-[var(--text-muted)]">
-              Radikal populer:{" "}
-              {RADICAL_PRESETS.map((rad, idx) => (
-                <span key={rad}>
-                  <button
-                    type="button"
-                    onClick={() => setRadical(rad)}
-                    className={`font-hanzi-body text-base font-semibold transition-colors hover:text-[var(--accent)] ${
-                      radical === rad
-                        ? "text-[var(--accent)] underline underline-offset-4"
-                        : "text-[var(--text-secondary)]"
-                    }`}
-                  >
-                    {rad}
-                  </button>
-                  {idx < RADICAL_PRESETS.length - 1 && (
-                    <span className="mx-2 text-[var(--text-muted)]">
-                      &middot;
-                    </span>
-                  )}
-                </span>
-              ))}
-            </p>
+            <StudioPresetStrip
+              label="Radikal populer"
+              activeValue={radical}
+              items={RADICAL_PRESETS.map((rad) => ({
+                label: rad,
+                value: rad,
+                onClick: () => setRadical(rad),
+              }))}
+            />
             </SpotlightCard>
           </div>
         )}
       </form>
+
+      <StudioHistoryBar<HanziAnalyzeRequest, HanziAnalyzeResponse>
+        module="hanzi"
+        refreshKey={historyRefreshKey}
+        onSelect={handleRestoreHistory}
+        onUnauthorized={onUnauthorized}
+      />
 
       <StudioErrorBanner message={errorMsg} onDismiss={() => setErrorMsg("")} />
 
@@ -383,7 +392,7 @@ export function HanziLabTab({
         >
           {result.ai_summary && (
             <motion.div variants={resultUnfoldVariants}>
-              <SpotlightCard variant="inset" className="p-6">
+              <SpotlightCard variant="inset" className="p-6 lg:p-7">
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                   Ringkasan
                 </h3>
@@ -397,7 +406,7 @@ export function HanziLabTab({
           {/* Tabel Perbandingan (Mode Compare) */}
           {result.mode === "compare" && result.comparison_matrix && (
             <motion.div variants={resultUnfoldVariants}>
-              <SpotlightCard variant="elevated" className="p-6 lg:p-8">
+              <SpotlightCard variant="elevated" className="p-6 lg:p-7">
               <div className="border-b border-[var(--border-soft)] pb-4">
                 <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
                   Perbandingan Karakter:{" "}
@@ -499,9 +508,7 @@ export function HanziLabTab({
 
           {/* Kartu Karakter 2 Kolom Lapang */}
           {result.items.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] p-10 text-center text-sm text-[var(--text-muted)]">
-              Tidak ada karakter Hanzi yang cocok dengan kriteria tersebut.
-            </div>
+            <StudioEmptyState message="Tidak ada karakter Hanzi yang cocok dengan kriteria tersebut." />
           ) : (
             <motion.div
               variants={resultContainerVariants}
@@ -519,7 +526,7 @@ export function HanziLabTab({
                     <SpotlightCard
                       as="article"
                       variant="surface"
-                      className="h-full p-6 lg:p-8"
+                      className="h-full p-6 lg:p-7"
                     >
                     <div className="flex items-start gap-5">
                       {/* Kotak Kaligrafi Mi Zi Ge Skala Besar */}
@@ -570,7 +577,7 @@ export function HanziLabTab({
                     </div>
 
                     {/* Blok Terstruktur Hairline Bento 2-Kolom */}
-                    <div className="mt-5 grid gap-px overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--border-soft)] sm:grid-cols-2">
+                    <div className="studio-bento-grid mt-5 sm:grid-cols-2">
                       <div className="bg-[var(--bg-canvas)]">
                         <div className="h-full bg-[var(--bg-subtle)]/70 p-4 text-sm">
                           <p className="studio-micro-label">Struktur IDS</p>

@@ -7,7 +7,7 @@ from collections import Counter
 from itertools import combinations
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, Union
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
@@ -22,9 +22,21 @@ from backend.agents.hsk_quiz.tools import (
     normalize_hsk_level,
     normalize_pos_filter,
 )
-from backend.core import db, llm_gateway, user_db
+from backend.core import db, llm_gateway, studio_cache, user_db
 from backend.core.auth import get_current_user
 from backend.core.guardrail import check_domain_scope
+from backend.core.studio_assistant import (
+    AssistantRateLimitError,
+    AssistantSessionListResponse,
+    AssistantSessionMessagesResponse,
+    AssistantSessionSummary,
+    AssistantSessionTurn,
+    StudioAssistantChatRequest,
+    StudioAssistantChatResponse,
+    get_assistant_starters,
+    parse_stored_action_handoff,
+    run_studio_assistant,
+)
 
 router = APIRouter(prefix="/api/v1/studio", tags=["Interactive Studio"])
 
@@ -169,6 +181,97 @@ class ShoppingAdviseRequest(BaseModel):
     keyword: Optional[str] = None
     max_budget: float = Field(..., gt=0)
     priority: Literal["safe_trusted", "max_savings"] = "safe_trusted"
+
+
+# ---------------------------------------------------------------------------
+# Smart Deterministic Shared Cache & Private History Helpers (Non-HSK Only)
+# ---------------------------------------------------------------------------
+
+def _persist_private_history_if_http_user(
+    module: str,
+    payload: Dict[str, Any],
+    req_fp: str,
+    result_json: str,
+    response: Optional[Response],
+    current_user: Optional[Dict[str, Any]],
+) -> None:
+    if response is None or not isinstance(current_user, dict):
+        return
+    uid = str(current_user.get("id") or "").strip()
+    if not uid or uid == "assistant":
+        return
+    user_db.save_studio_module_history(
+        user_id=uid,
+        module=module,
+        title=studio_cache.build_history_title(module, payload),
+        request_fingerprint=req_fp,
+        request_json=json.dumps(payload, ensure_ascii=False),
+        response_json=result_json,
+    )
+
+
+def _try_module_cache_hit(
+    module: str,
+    payload: Dict[str, Any],
+    response: Optional[Response],
+    current_user: Optional[Dict[str, Any]],
+) -> Tuple[Optional[Dict[str, Any]], str, str, bool]:
+    db_fp = studio_cache.get_knowledge_db_fingerprint()
+    req_fp = studio_cache.build_request_fingerprint(module, payload)
+    eligible = studio_cache.is_safe_for_shared_cache(module, payload)
+
+    if eligible:
+        cache_key = studio_cache.build_shared_cache_key(module, payload, db_fp)
+        cached = user_db.get_shared_cache(cache_key=cache_key, expected_db_fingerprint=db_fp)
+        if isinstance(cached, dict):
+            if response is not None:
+                response.headers["X-Studio-Cache"] = "HIT"
+            _persist_private_history_if_http_user(
+                module=module,
+                payload=payload,
+                req_fp=req_fp,
+                result_json=json.dumps(cached, ensure_ascii=False),
+                response=response,
+                current_user=current_user,
+            )
+            return cached, db_fp, req_fp, eligible
+
+    return None, db_fp, req_fp, eligible
+
+
+def _finalize_module_cache_miss(
+    module: str,
+    payload: Dict[str, Any],
+    result: Dict[str, Any],
+    db_fp: str,
+    req_fp: str,
+    eligible: bool,
+    response: Optional[Response],
+    current_user: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    if response is not None:
+        response.headers["X-Studio-Cache"] = "MISS"
+
+    result_json = json.dumps(result, ensure_ascii=False)
+    if eligible:
+        cache_key = studio_cache.build_shared_cache_key(module, payload, db_fp)
+        user_db.set_shared_cache(
+            cache_key=cache_key,
+            module=module,
+            db_fingerprint=db_fp,
+            response_json=result_json,
+            expires_at=studio_cache.get_module_expires_at(module),
+        )
+
+    _persist_private_history_if_http_user(
+        module=module,
+        payload=payload,
+        req_fp=req_fp,
+        result_json=result_json,
+        response=response,
+        current_user=current_user,
+    )
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -844,6 +947,7 @@ def _build_comparison_matrix(cards: List[Dict[str, Any]]) -> Dict[str, Any]:
 @router.post("/hanzi/analyze")
 def analyze_hanzi(
     request: HanziAnalyzeRequest,
+    response: Response = None,  # type: ignore[assignment]
     _current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Membedah, membandingkan karakter mirip, atau memfilter 9.512 karakter di `hanzi_strokes`."""
@@ -854,6 +958,26 @@ def analyze_hanzi(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Masukkan minimal 1 karakter Hanzi untuk mode 'inspect'.",
             )
+    elif request.mode == "compare":
+        chars_check = extract_unique_cjk_chars(request.characters or "")
+        if len(chars_check) < 2:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Mode 'compare' membutuhkan minimal 2 karakter Hanzi unik (maksimal 4), misal '大太犬'.",
+            )
+
+    req_payload = request.model_dump()
+    cached, db_fp, req_fp, eligible = _try_module_cache_hit(
+        module="hanzi",
+        payload=req_payload,
+        response=response,
+        current_user=_current_user,
+    )
+    if cached is not None:
+        return cached
+
+    if request.mode == "inspect":
+        chars = extract_unique_cjk_chars(request.characters or "")
         raw_records = query_hanzi_records(query="".join(chars), limit=max(len(chars), request.limit))
         cards = [_normalize_hanzi_card(r, request.show_pinyin) for r in raw_records]
         fallback_summary = (
@@ -871,33 +995,47 @@ def analyze_hanzi(
             if cards
             else fallback_summary
         )
-        return {
+        result = {
             "mode": request.mode,
             "show_pinyin": request.show_pinyin,
             "items": cards,
             "comparison_matrix": None,
             "ai_summary": ai_summary,
         }
+        return _finalize_module_cache_miss(
+            module="hanzi",
+            payload=req_payload,
+            result=result,
+            db_fp=db_fp,
+            req_fp=req_fp,
+            eligible=eligible,
+            response=response,
+            current_user=_current_user,
+        )
 
     if request.mode == "compare":
-        chars = extract_unique_cjk_chars(request.characters or "")
-        if len(chars) < 2:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Mode 'compare' membutuhkan minimal 2 karakter Hanzi unik (maksimal 4), misal '大太犬'.",
-            )
-        chars = chars[:4]
+        chars = extract_unique_cjk_chars(request.characters or "")[:4]
         raw_records = query_hanzi_records(query="".join(chars), limit=len(chars))
         cards = [_normalize_hanzi_card(r, request.show_pinyin) for r in raw_records]
         matrix = _build_comparison_matrix(cards) if len(cards) >= 2 else None
         ai_summary = matrix["ai_memory_tip"] if matrix else "Data karakter pembanding belum lengkap."
-        return {
+        result = {
             "mode": request.mode,
             "show_pinyin": request.show_pinyin,
             "items": cards,
             "comparison_matrix": matrix,
             "ai_summary": ai_summary,
         }
+        return _finalize_module_cache_miss(
+            module="hanzi",
+            payload=req_payload,
+            result=result,
+            db_fp=db_fp,
+            req_fp=req_fp,
+            eligible=eligible,
+            response=response,
+            current_user=_current_user,
+        )
 
     # Mode "filter"
     norm_ety = normalize_etymology_type(request.etymology_type)
@@ -915,13 +1053,23 @@ def analyze_hanzi(
         if cards
         else "Tidak ditemukan karakter Hanzi yang cocok dengan filter radikal/goresan/etimologi tersebut."
     )
-    return {
+    result = {
         "mode": request.mode,
         "show_pinyin": request.show_pinyin,
         "items": cards,
         "comparison_matrix": None,
         "ai_summary": fallback_summary,
     }
+    return _finalize_module_cache_miss(
+        module="hanzi",
+        payload=req_payload,
+        result=result,
+        db_fp=db_fp,
+        req_fp=req_fp,
+        eligible=eligible,
+        response=response,
+        current_user=_current_user,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1096,6 +1244,7 @@ def _deterministic_translate_fallback(
 @router.post("/sentence/translate")
 def translate_sentence_studio(
     request: SentenceTranslateRequest,
+    response: Response = None,  # type: ignore[assignment]
     _current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Menerjemahkan kalimat sesuai audiens sosial (teman/dosen/umum) lengkap dengan breakdown & guardrail."""
@@ -1105,6 +1254,16 @@ def translate_sentence_studio(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=rejection_reason,
         )
+
+    req_payload = request.model_dump()
+    cached, db_fp, req_fp, eligible = _try_module_cache_hit(
+        module="translator",
+        payload=req_payload,
+        response=response,
+        current_user=_current_user,
+    )
+    if cached is not None:
+        return cached
 
     effective_direction = request.direction
     if effective_direction == "auto":
@@ -1159,7 +1318,7 @@ def translate_sentence_studio(
     hanzi_source = translated_text if effective_direction == "id_to_zh" else request.text
     hanzi_tokens = extract_unique_cjk_chars(hanzi_source)
 
-    return {
+    result = {
         "source_text": request.text,
         "direction": effective_direction,
         "audience": request.audience,
@@ -1171,6 +1330,16 @@ def translate_sentence_studio(
         "grammar_breakdown": grammar_breakdown,
         "corpus_examples": corpus_examples,
     }
+    return _finalize_module_cache_miss(
+        module="translator",
+        payload=req_payload,
+        result=result,
+        db_fp=db_fp,
+        req_fp=req_fp,
+        eligible=eligible,
+        response=response,
+        current_user=_current_user,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1262,9 +1431,20 @@ def _filter_dramas(
 @router.post("/drama/recommend")
 def recommend_dramas(
     request: DramaRecommendRequest,
+    response: Response = None,  # type: ignore[assignment]
     _current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Matchmaker tontonan Tiongkok anti-scroll (maksimal Top 3 + auto filter-relaxation)."""
+    req_payload = request.model_dump()
+    cached, db_fp, req_fp, eligible = _try_module_cache_hit(
+        module="drama",
+        payload=req_payload,
+        response=response,
+        current_user=_current_user,
+    )
+    if cached is not None:
+        return cached
+
     actual_cols, raw_rows, _ = _load_table_with_schema("dramas", limit=1000)
     normalized = [_normalize_drama_row(r, actual_cols) for r in raw_rows]
 
@@ -1335,13 +1515,23 @@ def recommend_dramas(
         else fallback_vibe
     )
 
-    return {
+    result = {
         "time_budget": request.time_budget,
         "mood": request.mood,
         "relaxed_notice": relaxed_notice,
         "items": top3,
         "ai_vibe_check": ai_vibe_check,
     }
+    return _finalize_module_cache_miss(
+        module="drama",
+        payload=req_payload,
+        result=result,
+        db_fp=db_fp,
+        req_fp=req_fp,
+        eligible=eligible,
+        response=response,
+        current_user=_current_user,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1435,9 +1625,20 @@ def _passes_hard_culinary_restrictions(item: Dict[str, Any], restrictions: List[
 @router.post("/culinary/decide")
 def decide_culinary_menu(
     request: CulinaryDecideRequest,
+    response: Response = None,  # type: ignore[assignment]
     _current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Meal Decider anti-bingung dengan pantangan keras (tidak pernah bocor/dilonggarkan)."""
+    req_payload = request.model_dump()
+    cached, db_fp, req_fp, eligible = _try_module_cache_hit(
+        module="culinary",
+        payload=req_payload,
+        response=response,
+        current_user=_current_user,
+    )
+    if cached is not None:
+        return cached
+
     actual_cols, raw_rows, _ = _load_table_with_schema("culinary", limit=1000)
     normalized = [_normalize_culinary_row(r, actual_cols) for r in raw_rows]
 
@@ -1451,7 +1652,7 @@ def decide_culinary_menu(
     )
 
     if not safe_pool:
-        return {
+        result_empty = {
             "situation": request.situation,
             "taste": request.taste,
             "restrictions": restrictions,
@@ -1463,6 +1664,16 @@ def decide_culinary_menu(
             "hanzi_extract": [],
             "ai_decision_reason": "Tidak ditemukan menu aman yang memenuhi seluruh pantangan keras Anda.",
         }
+        return _finalize_module_cache_miss(
+            module="culinary",
+            payload=req_payload,
+            result=result_empty,
+            db_fp=db_fp,
+            req_fp=req_fp,
+            eligible=eligible,
+            response=response,
+            current_user=_current_user,
+        )
 
     def _soft_filter(pool: List[Dict[str, Any]], taste: str, ingredient: Optional[str]) -> List[Dict[str, Any]]:
         out = []
@@ -1553,7 +1764,7 @@ def decide_culinary_menu(
         else fallback_reason
     )
 
-    return {
+    result = {
         "situation": request.situation,
         "taste": request.taste,
         "restrictions": restrictions,
@@ -1565,6 +1776,16 @@ def decide_culinary_menu(
         "hanzi_extract": hanzi_extract,
         "ai_decision_reason": ai_decision_reason,
     }
+    return _finalize_module_cache_miss(
+        module="culinary",
+        payload=req_payload,
+        result=result,
+        db_fp=db_fp,
+        req_fp=req_fp,
+        eligible=eligible,
+        response=response,
+        current_user=_current_user,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1743,9 +1964,20 @@ def _select_budget_bundle(
 @router.post("/shopping/advise")
 def advise_shopping(
     request: ShoppingAdviseRequest,
+    response: Response = None,  # type: ignore[assignment]
     _current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Budget Bundler & Anti-Trap Deal Auditor deterministik berbasis tabel `products`."""
+    req_payload = request.model_dump()
+    cached, db_fp, req_fp, eligible = _try_module_cache_hit(
+        module="shopping",
+        payload=req_payload,
+        response=response,
+        current_user=_current_user,
+    )
+    if cached is not None:
+        return cached
+
     actual_cols, raw_rows, _ = _load_table_with_schema("products", limit=1000)
     normalized = [
         prod
@@ -1755,7 +1987,7 @@ def advise_shopping(
     ]
 
     if not normalized:
-        return {
+        result_empty = {
             "mode": request.mode,
             "priority": request.priority,
             "max_budget": request.max_budget,
@@ -1767,6 +1999,16 @@ def advise_shopping(
             "items": [],
             "ai_tradeoff_summary": f"Tidak ada produk di database dengan harga <= {request.max_budget}.",
         }
+        return _finalize_module_cache_miss(
+            module="shopping",
+            payload=req_payload,
+            result=result_empty,
+            db_fp=db_fp,
+            req_fp=req_fp,
+            eligible=eligible,
+            response=response,
+            current_user=_current_user,
+        )
 
     def _soft_filter_products(
         pool: List[Dict[str, Any]],
@@ -1866,7 +2108,7 @@ def advise_shopping(
         fallback=fallback_tradeoff,
     )
 
-    return {
+    result = {
         "mode": request.mode,
         "priority": request.priority,
         "max_budget": request.max_budget,
@@ -1878,3 +2120,173 @@ def advise_shopping(
         "items": items,
         "ai_tradeoff_summary": ai_tradeoff_summary,
     }
+    return _finalize_module_cache_miss(
+        module="shopping",
+        payload=req_payload,
+        result=result,
+        db_fp=db_fp,
+        req_fp=req_fp,
+        eligible=eligible,
+        response=response,
+        current_user=_current_user,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 8. Private Per-User Module History Endpoints (Non-HSK)
+# ---------------------------------------------------------------------------
+
+@router.get("/history")
+def list_studio_history(
+    module: Optional[str] = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=50),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Mengembalikan daftar ringkas riwayat modul privat milik user aktif (anti-IDOR)."""
+    norm_mod: Optional[str] = None
+    if module is not None and module.strip():
+        candidate = module.strip().lower()
+        if candidate not in studio_cache.CACHEABLE_MODULES:
+            return {"items": []}
+        norm_mod = candidate
+
+    items = user_db.list_studio_module_history(
+        user_id=str(current_user["id"]),
+        module=norm_mod,
+        limit=limit,
+    )
+    return {"items": items}
+
+
+@router.get("/history/{history_id}")
+def get_studio_history_detail(
+    history_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Mengambil 1 detail riwayat modul milik user aktif lengkap dengan request & response."""
+    item = user_db.get_studio_module_history_item(
+        user_id=str(current_user["id"]),
+        history_id=history_id,
+    )
+    if item is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Riwayat tidak ditemukan.",
+        )
+    return item
+
+
+@router.delete("/history/{history_id}")
+def delete_studio_history_item(
+    history_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Menghapus 1 entri riwayat modul milik user aktif (anti-IDOR)."""
+    deleted = user_db.delete_studio_module_history_item(
+        user_id=str(current_user["id"]),
+        history_id=history_id,
+    )
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Riwayat tidak ditemukan.",
+        )
+    return {"deleted": True, "id": history_id}
+
+
+# ---------------------------------------------------------------------------
+# 8. Studio Contextual Assistant Endpoints
+# ---------------------------------------------------------------------------
+
+@router.get("/assistant/starters")
+def get_studio_assistant_starters(
+    active_module: Optional[str] = None,
+    _current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Mengembalikan 3 starter prompt kontekstual untuk Studio Contextual Assistant."""
+    return {
+        "starters": [item.model_dump() for item in get_assistant_starters(active_module)]
+    }
+
+
+@router.post("/assistant/chat", response_model=StudioAssistantChatResponse)
+def post_studio_assistant_chat(
+    request: StudioAssistantChatRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> StudioAssistantChatResponse:
+    """Menjalankan orkestrator Studio Contextual Assistant dengan 6 lapis keamanan."""
+    try:
+        return run_studio_assistant(request=request, current_user=current_user)
+    except AssistantRateLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=exc.detail,
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+
+
+@router.get("/assistant/sessions", response_model=AssistantSessionListResponse)
+def list_studio_assistant_sessions(
+    limit: int = Query(default=30, ge=1, le=50),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> AssistantSessionListResponse:
+    """Mengembalikan daftar riwayat sesi Studio Assistant milik user aktif (anti-IDOR)."""
+    rows = user_db.list_user_assistant_sessions(
+        user_id=str(current_user["id"]),
+        limit=limit,
+    )
+    return AssistantSessionListResponse(
+        sessions=[AssistantSessionSummary(**row) for row in rows]
+    )
+
+
+@router.get(
+    "/assistant/sessions/{session_id}/messages",
+    response_model=AssistantSessionMessagesResponse,
+)
+def get_studio_assistant_session_history(
+    session_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> AssistantSessionMessagesResponse:
+    """Mengambil seluruh pesan & action_handoff pada satu sesi Studio Assistant milik user aktif."""
+    turns = user_db.get_user_assistant_session_messages(
+        user_id=str(current_user["id"]),
+        session_id=session_id,
+    )
+    if turns is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Riwayat percakapan tidak ditemukan.",
+        )
+
+    parsed_turns = [
+        AssistantSessionTurn(
+            id=int(item["id"]),
+            user_message=item["user_message"],
+            assistant_reply=item["assistant_reply"],
+            status=item["status"],
+            modules_used=list(item.get("modules_used") or []),
+            action_handoff=parse_stored_action_handoff(item.get("action_handoff")),
+            created_at=item["created_at"],
+        )
+        for item in turns
+    ]
+    return AssistantSessionMessagesResponse(session_id=session_id, turns=parsed_turns)
+
+
+@router.delete("/assistant/sessions/{session_id}")
+def remove_studio_assistant_session(
+    session_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Menghapus seluruh pesan pada satu sesi Studio Assistant milik user aktif."""
+    deleted = user_db.delete_user_assistant_session(
+        user_id=str(current_user["id"]),
+        session_id=session_id,
+    )
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Riwayat percakapan tidak ditemukan.",
+        )
+    return {"deleted": True, "session_id": session_id}

@@ -1,12 +1,23 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { ArrowRight, ChevronDown, History, Loader2, Trash2 } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import {
   AlertTriangleIcon,
   LockIcon,
   ShieldIcon,
   XIcon,
 } from "@/components/Icons";
+import {
+  ApiError,
+  deleteStudioModuleHistory,
+  getStudioModuleHistory,
+  getStudioModuleHistoryDetail,
+  type StudioHistoryModule,
+  type StudioModuleHistoryDetail,
+  type StudioModuleHistorySummary,
+} from "@/lib/api";
 import { MODULE_TRANSITION, PILL_SPRING } from "@/lib/motion";
 
 const CJK_CHAR_PATTERN =
@@ -61,12 +72,12 @@ export function PinyinToggle({
             onChange(!checked);
           }
         }}
-        className={`inline-flex h-10 items-center gap-2.5 rounded-xl border px-4 text-sm font-medium transition-colors ${
+        className={`inline-flex h-9 items-center gap-2 rounded-xl px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45 ${
           locked
-            ? "cursor-not-allowed border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-muted)]"
+            ? "cursor-not-allowed border border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-muted)]"
             : isActive
-            ? "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)]"
-            : "border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            ? "studio-liquid-pill border-[var(--ok-border)] text-[var(--ok-text)]"
+            : "studio-liquid-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         }`}
       >
         <span className="font-hanzi-display text-base font-bold leading-none">
@@ -148,7 +159,7 @@ export function StudioErrorBanner({ message, onDismiss }: StudioErrorBannerProps
             <button
               type="button"
               onClick={onDismiss}
-              className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
               aria-label="Tutup peringatan"
             >
               <XIcon className="h-4 w-4" />
@@ -175,7 +186,7 @@ export function StudioErrorBanner({ message, onDismiss }: StudioErrorBannerProps
         <button
           type="button"
           onClick={onDismiss}
-          className="rounded-lg p-1.5 opacity-75 transition-opacity hover:opacity-100"
+          className="rounded-lg p-1.5 opacity-75 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
           aria-label="Tutup error"
         >
           <XIcon className="h-4 w-4" />
@@ -235,5 +246,374 @@ export function StudioLoadingCard({
         </div>
       </div>
     </motion.div>
+  );
+}
+
+export interface StudioSegmentedOption<T extends string> {
+  value: T;
+  label: ReactNode;
+  disabled?: boolean;
+}
+
+export interface StudioSegmentedControlProps<T extends string> {
+  options: StudioSegmentedOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  layoutId: string;
+  className?: string;
+  buttonClassName?: string;
+  ariaLabel?: string;
+}
+
+export function StudioSegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+  layoutId,
+  className = "",
+  buttonClassName = "",
+  ariaLabel,
+}: StudioSegmentedControlProps<T>) {
+  return (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      className={`studio-segmented ${className}`.trim()}
+    >
+      {options.map((opt) => {
+        const active = value === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            disabled={opt.disabled}
+            aria-pressed={active}
+            onClick={() => {
+              if (!opt.disabled) {
+                onChange(opt.value);
+              }
+            }}
+            className={`relative flex h-9 items-center justify-center rounded-[9px] px-3.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:opacity-45 ${
+              active
+                ? "text-[var(--text-primary)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            } ${buttonClassName}`.trim()}
+          >
+            {active && (
+              <motion.div
+                layoutId={layoutId}
+                transition={PILL_SPRING}
+                className="studio-segmented-active pointer-events-none absolute inset-0 rounded-[9px]"
+              />
+            )}
+            <span className="relative z-10">{opt.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export interface StudioPresetItem {
+  label: string;
+  value?: string;
+  onClick: () => void;
+}
+
+export interface StudioPresetStripProps {
+  label: string;
+  items: StudioPresetItem[];
+  activeValue?: string;
+  className?: string;
+}
+
+export function StudioPresetStrip({
+  label,
+  items,
+  activeValue,
+  className = "",
+}: StudioPresetStripProps) {
+  return (
+    <p className={`text-sm text-[var(--text-muted)] ${className}`.trim()}>
+      <span>{label}: </span>
+      {items.map((item, idx) => {
+        const itemKey = item.value ?? item.label;
+        const isActive =
+          activeValue !== undefined &&
+          (item.value === activeValue || item.label === activeValue);
+
+        return (
+          <span key={itemKey}>
+            <button
+              type="button"
+              onClick={item.onClick}
+              className={`rounded-sm underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${
+                isActive
+                  ? "font-semibold text-[var(--accent)]"
+                  : "font-medium text-[var(--text-secondary)]"
+              }`}
+            >
+              {item.label}
+            </button>
+            {idx < items.length - 1 && (
+              <span className="mx-2 text-[var(--text-muted)]">&middot;</span>
+            )}
+          </span>
+        );
+      })}
+    </p>
+  );
+}
+
+export interface StudioEmptyStateProps {
+  message: ReactNode;
+  title?: string;
+  action?: ReactNode;
+  className?: string;
+}
+
+export function StudioEmptyState({
+  message,
+  title,
+  action,
+  className = "",
+}: StudioEmptyStateProps) {
+  return (
+    <div
+      className={`rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] p-10 text-center text-sm text-[var(--text-muted)] ${className}`.trim()}
+    >
+      {title && (
+        <p className="mb-1.5 text-base font-semibold text-[var(--text-primary)]">
+          {title}
+        </p>
+      )}
+      <div>{message}</div>
+      {action && <div className="mt-4 flex justify-center">{action}</div>}
+    </div>
+  );
+}
+
+export interface InspectHanziButtonProps {
+  onClick: () => void;
+  label?: string;
+  compact?: boolean;
+  className?: string;
+}
+
+export function InspectHanziButton({
+  onClick,
+  label = "Bedah Hanzi",
+  compact = false,
+  className = "",
+}: InspectHanziButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`studio-liquid-pill-inline group inline-flex shrink-0 items-center gap-1 font-medium text-[var(--accent)] hover:text-[var(--accent-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${
+        compact ? "h-8 rounded-lg px-2.5 text-xs" : "h-9 rounded-xl px-3 text-sm"
+      } ${className}`.trim()}
+    >
+      <span>{label}</span>
+      <ArrowRight
+        aria-hidden="true"
+        className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+      />
+    </button>
+  );
+}
+
+export interface StudioHistoryBarProps<
+  TReq = Record<string, unknown>,
+  TRes = Record<string, unknown>,
+> {
+  module: StudioHistoryModule;
+  refreshKey: number;
+  onSelect: (detail: StudioModuleHistoryDetail<TReq, TRes>) => void;
+  onUnauthorized: () => void;
+  className?: string;
+}
+
+export function StudioHistoryBar<
+  TReq = Record<string, unknown>,
+  TRes = Record<string, unknown>,
+>({
+  module,
+  refreshKey,
+  onSelect,
+  onUnauthorized,
+  className = "",
+}: StudioHistoryBarProps<TReq, TRes>) {
+  const [items, setItems] = useState<StudioModuleHistorySummary[]>([]);
+  const [expanded, setExpanded] = useState<boolean>(false);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string>("");
+
+  const loadHistory = useCallback(
+    async (isActiveRef?: { current: boolean }) => {
+      try {
+        const rows = await getStudioModuleHistory(module, 15);
+        if (isActiveRef && !isActiveRef.current) {
+          return;
+        }
+        setItems(rows);
+        setErrorMsg("");
+      } catch (err) {
+        if (isActiveRef && !isActiveRef.current) {
+          return;
+        }
+        if (err instanceof ApiError && err.status === 401) {
+          onUnauthorized();
+        }
+      }
+    },
+    [module, onUnauthorized]
+  );
+
+  useEffect(() => {
+    const activeRef = { current: true };
+    void loadHistory(activeRef);
+    return () => {
+      activeRef.current = false;
+    };
+  }, [loadHistory, refreshKey]);
+
+  async function handleSelect(itemId: string) {
+    if (activeId || deletingId === itemId) {
+      return;
+    }
+    setActiveId(itemId);
+    setErrorMsg("");
+    try {
+      const detail = await getStudioModuleHistoryDetail<TReq, TRes>(itemId);
+      onSelect(detail);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setErrorMsg(
+        err instanceof ApiError ? err.message : "Gagal memuat riwayat tersimpan."
+      );
+    } finally {
+      setActiveId(null);
+    }
+  }
+
+  async function handleDelete(itemId: string) {
+    if (deletingId || activeId === itemId) {
+      return;
+    }
+    setDeletingId(itemId);
+    setErrorMsg("");
+    try {
+      await deleteStudioModuleHistory(itemId);
+      setItems((prev) => prev.filter((item) => item.id !== itemId));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setErrorMsg(
+        err instanceof ApiError ? err.message : "Gagal menghapus riwayat."
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  if (items.length === 0) {
+    return null;
+  }
+
+  const hasOverflow = items.length > 4;
+  const visibleItems = expanded ? items : items.slice(0, 4);
+
+  return (
+    <div
+      className={`rounded-xl border border-[var(--border-soft)] bg-[var(--bg-surface)] px-3.5 py-2.5 ${className}`.trim()}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
+            <History aria-hidden="true" className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span>
+              Riwayat Terbaru (
+              <span className="font-mono-nums">{items.length}</span>)
+            </span>
+          </span>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {visibleItems.map((item) => {
+              const isBusy = activeId === item.id;
+              const isDeleting = deletingId === item.id;
+              return (
+                <div
+                  key={item.id}
+                  className="inline-flex max-w-[260px] items-center rounded-lg border border-[var(--border-soft)] bg-[var(--bg-subtle)] text-xs transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-canvas)]"
+                >
+                  <button
+                    type="button"
+                    disabled={Boolean(activeId) || isDeleting}
+                    onClick={() => void handleSelect(item.id)}
+                    title={item.title}
+                    className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-l-lg px-2.5 font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    {isBusy && (
+                      <Loader2
+                        aria-hidden="true"
+                        className="h-3 w-3 shrink-0 animate-spin text-[var(--accent)]"
+                      />
+                    )}
+                    <span className="truncate">{item.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isDeleting || isBusy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDelete(item.id);
+                    }}
+                    title="Hapus riwayat ini"
+                    aria-label={`Hapus riwayat ${item.title}`}
+                    className="inline-flex h-7 w-6 shrink-0 items-center justify-center rounded-r-lg border-l border-[var(--border-soft)] text-[var(--text-muted)] transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:opacity-45"
+                  >
+                    {isDeleting ? (
+                      <Loader2
+                        aria-hidden="true"
+                        className="h-3 w-3 animate-spin"
+                      />
+                    ) : (
+                      <Trash2 aria-hidden="true" className="h-3 w-3" />
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {hasOverflow && (
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+          >
+            <span>{expanded ? "Ringkas" : "Semua"}</span>
+            <ChevronDown
+              aria-hidden="true"
+              className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                expanded ? "rotate-180" : "rotate-0"
+              }`}
+            />
+          </button>
+        )}
+      </div>
+
+      {errorMsg && (
+        <p className="mt-1.5 text-xs text-[var(--danger-text)]">{errorMsg}</p>
+      )}
+    </div>
   );
 }

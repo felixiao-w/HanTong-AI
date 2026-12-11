@@ -21,7 +21,7 @@ export interface StatefulActionButtonProps
   successText?: string;
   icon?: ReactNode;
   variant?: "primary" | "secondary";
-  size?: "md" | "lg";
+  size?: "sm" | "md" | "lg";
   fullWidth?: boolean;
 }
 
@@ -46,21 +46,23 @@ export function StatefulActionButton({
   const variantClasses =
     variant === "secondary"
       ? "border border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_1px_2px_rgba(0,0,0,0.04)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-canvas)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_4px_12px_-4px_rgba(0,0,0,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_1px_2px_rgba(0,0,0,0.28)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_4px_14px_-4px_rgba(0,0,0,0.45)]"
-      : "border border-transparent bg-[var(--accent)] bg-gradient-to-b from-white/[0.12] to-transparent text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_rgba(0,0,0,0.08)] hover:bg-[var(--accent-hover)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.26),0_6px_18px_-6px_rgba(194,59,43,0.42)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_6px_20px_-6px_rgba(224,82,66,0.45)]";
+      : "border border-black/10 bg-[#141413] text-[#FAF9F6] shadow-[0_1px_2px_rgba(0,0,0,0.08)] hover:border-[var(--accent)] hover:bg-[var(--accent)] hover:text-white hover:shadow-[0_6px_18px_-6px_rgba(194,59,43,0.42)] dark:border-white/15 dark:bg-[#FAF9F6] dark:text-[#141413] dark:shadow-[0_1px_3px_rgba(0,0,0,0.35)] dark:hover:border-[var(--accent)] dark:hover:bg-[var(--accent)] dark:hover:text-white dark:hover:shadow-[0_6px_20px_-6px_rgba(224,82,66,0.45)]";
 
   const sizeClasses =
-    size === "md"
-      ? `h-11 text-sm ${fullWidth ? "w-full px-4" : "px-5"}`
-      : `h-12 text-[15px] ${fullWidth ? "w-full px-4" : "px-6"}`;
+    size === "sm"
+      ? `h-9 text-sm ${fullWidth ? "w-full px-3.5" : "px-3.5"}`
+      : size === "md"
+      ? `h-11 text-sm ${fullWidth ? "w-full px-4" : "px-4"}`
+      : `h-11 text-sm ${fullWidth ? "w-full px-5" : "px-5"}`;
 
   const lockedClasses = isLoading
     ? "cursor-wait opacity-90"
-    : "disabled:cursor-not-allowed disabled:opacity-55";
+    : "disabled:pointer-events-none disabled:opacity-45";
 
   const buttonClasses = [
-    "relative inline-flex items-center justify-center overflow-hidden rounded-xl font-semibold whitespace-nowrap tabular-nums select-none",
+    "group relative inline-flex items-center justify-center overflow-hidden rounded-xl font-semibold whitespace-nowrap tabular-nums select-none",
     "transition-[background-color,border-color,color,opacity,box-shadow] duration-200",
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)]",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
     variantClasses,
     sizeClasses,
     lockedClasses,
@@ -133,7 +135,7 @@ export function StatefulActionButton({
                 <Check
                   className={`h-4 w-4 shrink-0 ${
                     variant === "primary"
-                      ? "text-emerald-200"
+                      ? "text-emerald-400 group-hover:text-emerald-200 dark:text-emerald-600 dark:group-hover:text-emerald-200"
                       : "text-emerald-600 dark:text-emerald-400"
                   }`}
                 />
