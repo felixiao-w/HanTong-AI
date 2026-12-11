@@ -1,41 +1,134 @@
 """Logika utama Mandarin Sentence & Translator Agent."""
 
-from typing import Any, Dict, List, Optional
-
-from backend.core.db import search_table_ranked
-from backend.core.llm_gateway import build_relay_query, run_tool_augmented_agent
+from typing import Optional, Dict, Any, List
 
 from .prompts import SYSTEM_PROMPT
-from .tools import SELECTED_COLUMNS, get_sentences_stats, search_sentences
+from .tools import (
+    search_sentences,
+    get_sentences_stats,
+)
+
+from backend.core.llm_gateway import run_tool_augmented_agent
+
 
 AGENT_NAME = "sentence_translator"
 
+# ==========================================
+# REMOVE DUPLICATE SENTENCES
+# ==========================================
+
+def remove_duplicate_sentences(results):
+    unique_results = []
+    seen_sentences = set()
+
+    for item in results:
+        mandarin = item.get("mandarin", "").strip()
+
+        if not mandarin:
+            unique_results.append(item)
+            continue
+
+        if mandarin not in seen_sentences:
+            seen_sentences.add(mandarin)
+            unique_results.append(item)
+
+    return unique_results
+
+
+# ==========================================
+# FALLBACK DATABASE LOOKUP
+# ==========================================
+
+def _fallback_lookup(message: str) -> str:
+    """
+    Deterministic fallback when LLM does not call a tool.
+    Uses statistics tool for statistics questions,
+    otherwise searches sentence references.
+    """
+
+    stats_keywords = [
+        "berapa jumlah",
+        "jumlah kalimat",
+        "total kalimat",
+        "distribusi kategori",
+        "statistik kalimat",
+        "jumlah data",
+        "berapa banyak",
+    ]
+
+    normalized = message.lower()
+
+    if any(keyword in normalized for keyword in stats_keywords):
+        return get_sentences_stats.invoke({
+            "group_by": "category",
+        })
+
+    return search_sentences.invoke({
+        "keyword": message,
+        "query": message,
+        "limit": 5,
+    })
+
+
+# ==========================================
+# MAIN AGENT
+# ==========================================
 
 def run(
     message: str,
     history: Optional[List[Dict[str, Any]]] = None,
     context: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Menjalankan Mandarin Sentence & Translator Agent dengan tool SQLite `search_sentences` & `get_sentences_stats`."""
-    relay_query = build_relay_query(message, context, prioritize_cjk=False)
+    """
+    Execute HanTong AI Sentence Translator Agent.
 
-    def _fallback_lookup() -> List[Dict[str, Any]]:
-        rows = search_table_ranked(
-            table_name="sentences",
-            query=relay_query,
-            selected_columns=SELECTED_COLUMNS,
-            limit=5,
+    Responsibilities:
+    - Retrieve Mandarin-Indonesian sentence references.
+    - Provide contextual Mandarin examples.
+    - Explain translations and grammar.
+    - Retrieve sentence statistics when requested.
+    """
+
+    if not message or not message.strip():
+        return {
+            "agent": AGENT_NAME,
+            "content": (
+                "Silakan masukkan kalimat atau pertanyaan "
+                "yang ingin diterjemahkan."
+            ),
+            "data_references": [],
+        }
+
+    try:
+        result = run_tool_augmented_agent(
+            agent_name=AGENT_NAME,
+            system_prompt=SYSTEM_PROMPT,
+            user_message=message.strip(),
+
+            # Existing SQLite tools from template
+            tools=[
+                search_sentences,
+                get_sentences_stats,
+            ],
+
+            # Deterministic fallback
+            fallback_fn=lambda: _fallback_lookup(message.strip()),
+
+            history=history,
+            context=context,
+            temperature=0.2,
         )
-        return [{**r, "_agent": AGENT_NAME, "_table": "sentences"} for r in rows]
 
-    return run_tool_augmented_agent(
-        agent_name=AGENT_NAME,
-        system_prompt=SYSTEM_PROMPT,
-        user_message=message,
-        tools=[search_sentences, get_sentences_stats],
-        fallback_tool=search_sentences,
-        fallback_args={"keyword": relay_query, "limit": 5},
-        fallback_fn=_fallback_lookup,
-        history=history,
-        context=context,
-    )
+        return result
+
+    except Exception as error:
+        print(f"[{AGENT_NAME}] Error: {error}")
+
+        return {
+            "agent": AGENT_NAME,
+            "content": (
+                "Maaf, Sentence Translator sedang mengalami "
+                "kendala. Silakan coba kembali."
+            ),
+            "data_references": [],
+        }
