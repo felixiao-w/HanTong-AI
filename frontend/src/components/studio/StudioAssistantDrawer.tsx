@@ -450,7 +450,16 @@ export function StudioAssistantDrawer({
             <div className="flex items-start justify-between gap-3 border-b border-[var(--border-soft)] px-5 py-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+                  <span
+                    aria-hidden="true"
+                    style={{ backgroundColor: "rgb(var(--mod-rgb))" }}
+                    className="h-2 w-2 shrink-0 rounded-full"
+                  />
+                  <Sparkles
+                    aria-hidden="true"
+                    style={{ color: "rgb(var(--mod-rgb))" }}
+                    className="h-4 w-4 shrink-0"
+                  />
                   <h2 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
                     Asisten HanTong
                   </h2>
@@ -467,10 +476,15 @@ export function StudioAssistantDrawer({
                   title="Riwayat Percakapan"
                   aria-label="Riwayat Percakapan"
                   aria-pressed={viewMode === "history"}
-                  className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${
+                  style={
                     viewMode === "history"
-                      ? "border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]"
-                      : "border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                      ? { color: "rgb(var(--mod-rgb))" }
+                      : undefined
+                  }
+                  className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] ${
+                    viewMode === "history"
+                      ? "border-[rgba(var(--mod-rgb),0.55)] bg-[rgba(var(--mod-rgb),0.12)]"
+                      : "border-[var(--border-soft)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   <History className="h-4 w-4" />
@@ -481,7 +495,7 @@ export function StudioAssistantDrawer({
                   disabled={(messages.length === 0 && viewMode === "chat") || isSending}
                   title="Percakapan Baru"
                   aria-label="Percakapan Baru"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:opacity-45"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-soft)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:pointer-events-none disabled:opacity-45"
                 >
                   <RotateCcw className="h-4 w-4" />
                 </button>
@@ -490,7 +504,7 @@ export function StudioAssistantDrawer({
                   onClick={handleSafeClose}
                   title="Tutup asisten"
                   aria-label="Tutup asisten"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-soft)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -507,7 +521,7 @@ export function StudioAssistantDrawer({
                   <button
                     type="button"
                     onClick={() => setViewMode("chat")}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     <span>Kembali</span>
@@ -517,26 +531,26 @@ export function StudioAssistantDrawer({
                 {/* Daftar Sesi Privat */}
                 <div className="flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-5 py-4 [mask-image:linear-gradient(to_bottom,transparent_0%,black_12px,black_calc(100%-12px),transparent_100%)]">
                   {historyError && (
-                    <div className="rounded-xl border border-[var(--warn-border)] bg-[var(--warn-bg)]/60 px-3.5 py-2.5 text-xs text-[var(--text-primary)]">
+                    <div className="rounded-xl border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]">
                       {historyError}
                     </div>
                   )}
 
                   {loadingHistory ? (
                     <div className="space-y-2.5 py-1">
-                      <div className="studio-shimmer h-[66px] rounded-xl" />
-                      <div className="studio-shimmer h-[66px] rounded-xl" />
-                      <div className="studio-shimmer h-[66px] rounded-xl" />
+                      <div className="studio-shimmer h-[66px] rounded-2xl" />
+                      <div className="studio-shimmer h-[66px] rounded-2xl" />
+                      <div className="studio-shimmer h-[66px] rounded-2xl" />
                     </div>
                   ) : sessions.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)]/50 px-5 py-9 text-center">
+                    <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 py-9 text-center">
                       <p className="text-sm text-[var(--text-secondary)]">
                         Belum ada riwayat percakapan tersimpan.
                       </p>
                       <button
                         type="button"
                         onClick={handleReset}
-                        className="mt-4 inline-flex h-9 items-center justify-center rounded-xl border border-black/10 bg-[#141413] px-4 text-xs font-medium text-[#FAF9F6] transition-colors duration-150 hover:border-[var(--accent)] hover:bg-[var(--accent)] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 dark:border-white/15 dark:bg-[#FAF9F6] dark:text-[#141413] dark:hover:border-[var(--accent)] dark:hover:bg-[var(--accent)] dark:hover:text-white"
+                        className="studio-cta-primary mt-4 inline-flex h-9 items-center justify-center rounded-xl px-4 text-xs font-medium transition-[background-color,border-color,color,opacity,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
                       >
                         Mulai Percakapan Baru
                       </button>
@@ -554,11 +568,8 @@ export function StudioAssistantDrawer({
                         return (
                           <div
                             key={item.session_id}
-                            className={`flex items-center gap-2 rounded-xl border bg-[var(--bg-subtle)] p-3 transition-colors ${
-                              isActiveSession
-                                ? "border-[var(--accent)]/55"
-                                : "border-[var(--border-soft)] hover:border-[var(--border-strong)]"
-                            }`}
+                            data-selected={isActiveSession ? "true" : undefined}
+                            className="studio-glass-row flex items-center gap-2 p-3"
                           >
                             <button
                               type="button"
@@ -566,7 +577,7 @@ export function StudioAssistantDrawer({
                                 void handleSelectSession(item.session_id)
                               }
                               disabled={Boolean(loadingSessionId) || isDeletingThis}
-                              className="min-w-0 flex-1 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-60"
+                              className="min-w-0 flex-1 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:opacity-60"
                             >
                               <p className="line-clamp-1 text-sm font-medium text-[var(--text-primary)]">
                                 {item.title}
@@ -595,7 +606,7 @@ export function StudioAssistantDrawer({
                               disabled={isDeletingThis || isOpeningThis}
                               title="Hapus percakapan"
                               aria-label="Hapus percakapan"
-                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-transparent text-[var(--text-muted)] transition-colors hover:border-[var(--border-soft)] hover:bg-[var(--bg-canvas)] hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:opacity-45"
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-transparent text-[var(--text-muted)] transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:pointer-events-none disabled:opacity-45"
                             >
                               {isDeletingThis ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -626,9 +637,9 @@ export function StudioAssistantDrawer({
 
                       {isLoadingStarters && starters.length === 0 ? (
                         <div className="space-y-2.5">
-                          <div className="studio-shimmer h-16 rounded-xl" />
-                          <div className="studio-shimmer h-16 rounded-xl" />
-                          <div className="studio-shimmer h-16 rounded-xl" />
+                          <div className="studio-shimmer h-16 rounded-2xl" />
+                          <div className="studio-shimmer h-16 rounded-2xl" />
+                          <div className="studio-shimmer h-16 rounded-2xl" />
                         </div>
                       ) : (
                         <div className="space-y-2.5">
@@ -637,14 +648,21 @@ export function StudioAssistantDrawer({
                               key={starter.label}
                               type="button"
                               onClick={() => void submitPrompt(starter.prompt)}
-                              className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-left text-sm transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-canvas)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                              className="studio-glass-row group flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm focus-visible:outline-none"
                             >
-                              <p className="font-semibold text-[var(--text-primary)]">
-                                {starter.label}
-                              </p>
-                              <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                                {starter.prompt}
-                              </p>
+                              <div className="min-w-0 flex-1">
+                                <p className="font-semibold text-[var(--text-primary)]">
+                                  {starter.label}
+                                </p>
+                                <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                                  {starter.prompt}
+                                </p>
+                              </div>
+                              <ArrowRight
+                                aria-hidden="true"
+                                style={{ color: "rgb(var(--mod-rgb))" }}
+                                className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+                              />
                             </button>
                           ))}
                         </div>
@@ -657,7 +675,7 @@ export function StudioAssistantDrawer({
                           return (
                             <div
                               key={msg.id}
-                              className="ml-auto max-w-[85%] whitespace-pre-line rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-4 py-2.5 text-sm leading-relaxed text-[var(--text-primary)]"
+                              className="ml-auto max-w-[85%] whitespace-pre-line rounded-2xl rounded-br-md bg-[#16161A] px-4 py-2.5 text-sm leading-relaxed text-[#FAF9F6] shadow-[0_2px_8px_-2px_rgba(22,22,26,0.20)] dark:bg-[#F4F3EE] dark:text-[#121215]"
                             >
                               {msg.content}
                             </div>
@@ -670,11 +688,11 @@ export function StudioAssistantDrawer({
                         return (
                           <div
                             key={msg.id}
-                            className={`mr-auto max-w-[92%] whitespace-pre-line rounded-2xl border px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)] ${
+                            className={
                               isBlockedOrError
-                                ? "border-[var(--warn-border)] bg-[var(--warn-bg)]/60"
-                                : "border-[var(--border-soft)] bg-[var(--bg-subtle)]"
-                            }`}
+                                ? "mr-auto max-w-[92%] whitespace-pre-line rounded-2xl rounded-bl-md border border-[var(--warn-border)] bg-[var(--warn-bg)] p-4 text-sm leading-relaxed text-[var(--text-primary)]"
+                                : "studio-sheet mr-auto max-w-[92%] whitespace-pre-line rounded-2xl rounded-bl-md p-4 text-sm leading-relaxed text-[var(--text-primary)]"
+                            }
                           >
                             <p>{renderInlineFormatting(msg.content)}</p>
 
@@ -684,11 +702,17 @@ export function StudioAssistantDrawer({
                                 onClick={() =>
                                   onExecuteHandoff(msg.actionHandoff!)
                                 }
-                                className="group mt-3 inline-flex h-9 items-center gap-1.5 rounded-xl border border-black/10 bg-[#141413] px-3.5 text-xs font-medium text-[#FAF9F6] transition-colors duration-150 hover:border-[var(--accent)] hover:bg-[var(--accent)] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 dark:border-white/15 dark:bg-[#FAF9F6] dark:text-[#141413] dark:hover:border-[var(--accent)] dark:hover:bg-[var(--accent)] dark:hover:text-white"
+                                className="studio-interactive-card group mt-3 inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[var(--text-primary)] focus-visible:outline-none"
                               >
+                                <Sparkles
+                                  aria-hidden="true"
+                                  style={{ color: "rgb(var(--mod-rgb))" }}
+                                  className="h-3.5 w-3.5 shrink-0"
+                                />
                                 <span>{msg.actionHandoff.label}</span>
                                 <ArrowRight
                                   aria-hidden="true"
+                                  style={{ color: "rgb(var(--mod-rgb))" }}
                                   className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
                                 />
                               </button>
@@ -704,7 +728,8 @@ export function StudioAssistantDrawer({
                                   onClick={() =>
                                     void submitPrompt(msg.pairedUserPrompt!)
                                   }
-                                  className="font-semibold text-[var(--accent)] underline-offset-2 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:opacity-45"
+                                  style={{ color: "rgb(var(--mod-rgb))" }}
+                                  className="font-semibold underline-offset-2 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:pointer-events-none disabled:opacity-45"
                                 >
                                   Jalankan ulang permintaan
                                 </button>
@@ -715,8 +740,12 @@ export function StudioAssistantDrawer({
                       })}
 
                       {isSending && (
-                        <div className="mr-auto inline-flex items-center gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-4 py-3 text-sm text-[var(--text-secondary)]">
-                          <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--accent)]" />
+                        <div className="studio-sheet mr-auto inline-flex items-center gap-2.5 rounded-2xl rounded-bl-md px-4 py-3 text-sm text-[var(--text-secondary)]">
+                          <span
+                            aria-hidden="true"
+                            style={{ backgroundColor: "rgb(var(--mod-rgb))" }}
+                            className="h-2 w-2 shrink-0 animate-pulse rounded-full"
+                          />
                           <span>Menyusun jawaban...</span>
                         </div>
                       )}
@@ -732,7 +761,7 @@ export function StudioAssistantDrawer({
                       void submitPrompt(input);
                     }}
                   >
-                    <div className="flex items-end gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] p-1.5 transition-colors duration-150 focus-within:border-[var(--accent)]/55 focus-within:bg-[var(--bg-canvas)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+                    <div className="flex items-end gap-2 rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-1.5 transition-[border-color,box-shadow,background-color] duration-150 focus-within:border-[rgba(var(--mod-rgb),0.55)] focus-within:bg-[var(--bg-canvas)] focus-within:shadow-[0_0_0_3px_rgba(var(--mod-rgb),0.12)]">
                       <textarea
                         ref={textareaRef}
                         rows={2}
@@ -749,7 +778,7 @@ export function StudioAssistantDrawer({
                         disabled={!input.trim() || isSending}
                         title="Kirim pesan"
                         aria-label="Kirim pesan"
-                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-black/10 bg-[#141413] text-[#FAF9F6] transition-colors duration-150 hover:border-[var(--accent)] hover:bg-[var(--accent)] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:opacity-45 dark:border-white/15 dark:bg-[#FAF9F6] dark:text-[#141413] dark:hover:border-[var(--accent)] dark:hover:bg-[var(--accent)] dark:hover:text-white"
+                        className="studio-cta-primary inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-[background-color,border-color,color,opacity,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:pointer-events-none disabled:opacity-45"
                       >
                         <Send className="h-4 w-4" />
                       </button>

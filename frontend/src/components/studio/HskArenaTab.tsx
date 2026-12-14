@@ -14,7 +14,6 @@ import {
   StudioErrorBanner,
   StudioSegmentedControl,
 } from "@/components/studio/StudioControls";
-import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { StatefulActionButton } from "@/components/ui/stateful-action-button";
 import {
   ApiError,
@@ -565,9 +564,6 @@ export function HskArenaTab({
   const recentAttempts = progress?.recent_attempts ?? [];
   const weakWordsCount = stats.total_weak_words;
   const showPlaceholder = isLoadingProgress && !progress;
-  const hasAttempts = stats.total_attempts > 0;
-  const activeModeLabel =
-    MODE_OPTIONS.find((opt) => opt.value === mode)?.label ?? mode;
   const activeModeDescription =
     MODE_OPTIONS.find((opt) => opt.value === mode)?.desc ?? "";
 
@@ -594,12 +590,6 @@ export function HskArenaTab({
     );
   }, [recentAttempts, historyModeFilter]);
 
-  const deckSummaryText = hasAttempts
-    ? weakWordsCount > 0
-      ? `${weakWordsCount} kosakata siap dilatihkan ulang kapan saja.`
-      : "Semua kosakata pada sesi sebelumnya terjawab rapi."
-    : "Mulai sesi pertama untuk melacak akurasi & kata lemah.";
-
   const activeQuestion =
     phase === "playing" && session ? session.questions[currentIdx] : null;
   const isLastQuestion = Boolean(
@@ -614,7 +604,7 @@ export function HskArenaTab({
       <StudioErrorBanner message={errorMsg} onDismiss={() => setErrorMsg("")} />
 
       <AnimatePresence mode="wait" initial={false}>
-        {/* FASE 1: SETUP — CALLIGRAPHIC LIQUID DECK */}
+        {/* FASE 1: SETUP — 3 TINGKAT EDITORIAL */}
         {phase === "config" && (
           <motion.div
             key="hsk-phase-config"
@@ -624,260 +614,147 @@ export function HskArenaTab({
             exit="exit"
             className="space-y-6"
           >
-            {/* Panggung Atas: Refraksi Diagonal + Watermark 试 */}
-            <div className="hsk-fusion-stage p-5 sm:p-7 lg:p-8">
-              <span
-                aria-hidden="true"
-                className="hsk-fusion-watermark font-hanzi-display pointer-events-none absolute -top-6 right-4 z-0 select-none text-[210px] font-bold leading-none sm:right-8 sm:text-[270px]"
-              >
-                试
-              </span>
+            {/* Tingkat 1: Progress Ribbon */}
+            <HskProgressRibbon
+              progress={progress}
+              isLoading={isLoadingProgress}
+            />
 
-              <div className="relative z-10 grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12 lg:gap-7">
-                {/* Kiri (5 Kolom): Physical Stacked Glass Deck */}
-                <div className="flex flex-col justify-end pt-5 lg:col-span-5">
-                  <div className="relative flex flex-1 flex-col">
-                    <div
-                      aria-hidden="true"
-                      className="hsk-deck-layer-back-2 pointer-events-none absolute -top-[18px] left-1/2 h-14 w-[86%] -translate-x-1/2 rounded-3xl"
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="hsk-deck-layer-back-1 pointer-events-none absolute -top-[9px] left-1/2 h-14 w-[93%] -translate-x-1/2 rounded-3xl"
-                    />
-
-                    <div className="hsk-deck-card relative z-10 flex flex-1 flex-col justify-between gap-6 p-6">
-                      {showPlaceholder ? (
-                        <div className="flex flex-1 flex-col justify-between gap-6">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="studio-shimmer h-7 w-28 rounded-lg" />
-                            <div className="studio-shimmer h-5 w-20 rounded-md" />
-                          </div>
-                          <div className="flex items-center gap-4">
-                            <div className="studio-shimmer h-20 w-20 shrink-0 rounded-full" />
-                            <div className="flex-1 space-y-2">
-                              <div className="studio-shimmer h-5 w-36 rounded-lg" />
-                              <div className="studio-shimmer h-4 w-full rounded-lg" />
-                            </div>
-                          </div>
-                          <div className="grid grid-cols-3 gap-4 border-t border-[var(--border-soft)] pt-4">
-                            <div className="studio-shimmer h-11 rounded-xl" />
-                            <div className="studio-shimmer h-11 rounded-xl" />
-                            <div className="studio-shimmer h-11 rounded-xl" />
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono-nums inline-flex h-7 items-center rounded-lg border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-2.5 text-xs font-semibold text-[var(--text-primary)]">
-                              HSK {level} &middot; {activeModeLabel}
-                            </span>
-                            <span className="font-mono-nums text-xs font-medium text-[var(--text-muted)]">
-                              {questionCount} soal siap
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-4">
-                            <AccuracyRingSvg
-                              size={80}
-                              percent={stats.avg_score}
-                              hasData={hasAttempts}
-                            />
-                            <div className="min-w-0">
-                              <p className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
-                                Progres HSK Anda
-                              </p>
-                              <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">
-                                {deckSummaryText}
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-3 divide-x divide-[var(--border-soft)] border-t border-[var(--border-soft)] pt-4">
-                            <div className="pr-3">
-                              <p className="text-[11px] font-medium text-[var(--text-muted)]">
-                                Total Sesi
-                              </p>
-                              <p className="font-mono-nums tabular-nums mt-0.5 text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-                                {stats.total_attempts}
-                              </p>
-                            </div>
-
-                            <div className="px-3">
-                              <p className="text-[11px] font-medium text-[var(--text-muted)]">
-                                Skor Terbaik
-                              </p>
-                              <p
-                                className={`font-mono-nums tabular-nums mt-0.5 text-2xl font-bold tracking-tight ${
-                                  stats.best_score >= 80
-                                    ? "text-[var(--ok-text)]"
-                                    : "text-[var(--text-primary)]"
-                                }`}
-                              >
-                                {hasAttempts
-                                  ? `${stats.best_score.toFixed(0)}%`
-                                  : "—"}
-                              </p>
-                            </div>
-
-                            <div className="pl-3">
-                              <p className="text-[11px] font-medium text-[var(--text-muted)]">
-                                Kata Lemah
-                              </p>
-                              <p
-                                className={`font-mono-nums tabular-nums mt-0.5 text-2xl font-bold tracking-tight ${
-                                  weakWordsCount > 0
-                                    ? "text-[var(--accent)]"
-                                    : "text-[var(--text-primary)]"
-                                }`}
-                              >
-                                {weakWordsCount}
-                              </p>
-                            </div>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
+            {/* Tingkat 2: Session Builder */}
+            <div className="studio-sheet p-6 lg:p-8">
+              <div className="space-y-5">
+                <div>
+                  <label className="studio-micro-label mb-2 block">
+                    Level HSK
+                  </label>
+                  <StudioSegmentedControl
+                    ariaLabel="Level HSK"
+                    layoutId="hsk-level-active-pill"
+                    value={level}
+                    onChange={setLevel}
+                    className="grid w-full grid-cols-7"
+                    buttonClassName="font-mono-nums"
+                    options={HSK_LEVEL_OPTIONS.map((opt) => ({
+                      value: opt.value,
+                      label: opt.label,
+                    }))}
+                  />
                 </div>
 
-                {/* Kanan (7 Kolom): Floating Liquid Glass Command Dock */}
-                <div className="flex items-center lg:col-span-7">
-                  <div className="hsk-liquid-dock w-full p-5 sm:p-6">
-                    <div className="space-y-4">
-                      <div>
-                        <label className="studio-micro-label mb-2 block">
-                          Level HSK
-                        </label>
-                        <StudioSegmentedControl
-                          ariaLabel="Level HSK"
-                          layoutId="hsk-level-active-pill"
-                          value={level}
-                          onChange={setLevel}
-                          className="grid w-full grid-cols-7"
-                          buttonClassName="font-mono-nums"
-                          options={HSK_LEVEL_OPTIONS.map((opt) => ({
-                            value: opt.value,
-                            label: opt.label,
-                          }))}
-                        />
-                      </div>
+                <div className="grid gap-5 lg:grid-cols-12">
+                  <div className="lg:col-span-6">
+                    <label className="studio-micro-label mb-2 block">
+                      Mode Sesi
+                    </label>
+                    <StudioSegmentedControl
+                      ariaLabel="Mode Sesi"
+                      layoutId="hsk-mode-active-pill"
+                      value={mode}
+                      onChange={handleSelectMode}
+                      className="grid w-full grid-cols-3"
+                      options={MODE_OPTIONS.map((opt) => ({
+                        value: opt.value,
+                        label: opt.label,
+                      }))}
+                    />
+                    <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
+                      {activeModeDescription}
+                    </p>
+                  </div>
 
-                      <div>
-                        <label className="studio-micro-label mb-2 block">
-                          Mode Sesi
-                        </label>
-                        <StudioSegmentedControl
-                          ariaLabel="Mode Sesi"
-                          layoutId="hsk-mode-active-pill"
-                          value={mode}
-                          onChange={handleSelectMode}
-                          className="grid w-full grid-cols-3"
-                          options={MODE_OPTIONS.map((opt) => ({
-                            value: opt.value,
-                            label: opt.label,
-                          }))}
-                        />
-                        <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
-                          {activeModeDescription}
-                        </p>
-                      </div>
-
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <div>
-                          <label
-                            htmlFor="hsk-pos-select"
-                            className="studio-micro-label mb-2 block"
-                          >
-                            Fokus Materi
-                          </label>
-                          <select
-                            id="hsk-pos-select"
-                            value={posFilter}
-                            onChange={(e) =>
-                              setPosFilter(e.target.value as HskPosFilter)
-                            }
-                            className="studio-select h-11 w-full"
-                          >
-                            {POS_OPTIONS.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor="hsk-count-select"
-                            className="studio-micro-label mb-2 block"
-                          >
-                            Jumlah Soal
-                          </label>
-                          <select
-                            id="hsk-count-select"
-                            value={questionCount}
-                            onChange={(e) =>
-                              setQuestionCount(Number(e.target.value))
-                            }
-                            className="studio-select font-mono-nums h-11 w-full"
-                          >
-                            {COUNT_OPTIONS.map((cnt) => (
-                              <option key={cnt} value={cnt}>
-                                {cnt} Pertanyaan
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:col-span-6">
+                    <div>
+                      <label
+                        htmlFor="hsk-pos-select"
+                        className="studio-micro-label mb-2 block"
+                      >
+                        Fokus Materi
+                      </label>
+                      <select
+                        id="hsk-pos-select"
+                        value={posFilter}
+                        onChange={(e) =>
+                          setPosFilter(e.target.value as HskPosFilter)
+                        }
+                        className="studio-select h-11 w-full"
+                      >
+                        {POS_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
-                    <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[var(--border-soft)] pt-4">
-                      <StatefulActionButton
-                        type="button"
-                        variant="primary"
-                        size="lg"
-                        disabled={isStarting}
-                        isLoading={isStarting && startingTarget === "normal"}
-                        loadingText="Menyiapkan..."
-                        onClick={() => void handleStartSession(false)}
+                    <div>
+                      <label
+                        htmlFor="hsk-count-select"
+                        className="studio-micro-label mb-2 block"
                       >
-                        Mulai Sesi
-                      </StatefulActionButton>
-
-                      {weakWordsCount > 0 && (
-                        <StatefulActionButton
-                          type="button"
-                          variant="secondary"
-                          size="lg"
-                          disabled={isStarting}
-                          isLoading={isStarting && startingTarget === "weak"}
-                          loadingText="Menyiapkan..."
-                          icon={
-                            <TargetIcon className="h-4 w-4 text-[var(--accent)]" />
-                          }
-                          onClick={() => void handleStartSession(true)}
-                        >
-                          Latih Ulang Kata Salah (
-                          <span className="font-mono-nums">
-                            {weakWordsCount}
-                          </span>
-                          )
-                        </StatefulActionButton>
-                      )}
+                        Jumlah Soal
+                      </label>
+                      <select
+                        id="hsk-count-select"
+                        value={questionCount}
+                        onChange={(e) =>
+                          setQuestionCount(Number(e.target.value))
+                        }
+                        className="studio-select font-mono-nums h-11 w-full"
+                      >
+                        {COUNT_OPTIONS.map((cnt) => (
+                          <option key={cnt} value={cnt}>
+                            {cnt} Pertanyaan
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
                 </div>
               </div>
+
+              <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-[var(--border-soft)] pt-5">
+                <StatefulActionButton
+                  type="button"
+                  variant="primary"
+                  size="lg"
+                  disabled={isStarting}
+                  isLoading={isStarting && startingTarget === "normal"}
+                  loadingText="Menyiapkan..."
+                  onClick={() => void handleStartSession(false)}
+                >
+                  Mulai Sesi
+                </StatefulActionButton>
+
+                {weakWordsCount > 0 && (
+                  <StatefulActionButton
+                    type="button"
+                    variant="secondary"
+                    size="lg"
+                    disabled={isStarting}
+                    isLoading={isStarting && startingTarget === "weak"}
+                    loadingText="Menyiapkan..."
+                    icon={
+                      <TargetIcon
+                        className="h-4 w-4"
+                        style={{ color: "rgb(var(--mod-rgb))" }}
+                      />
+                    }
+                    onClick={() => void handleStartSession(true)}
+                  >
+                    Latih Ulang Kata Salah (
+                    <span className="font-mono-nums">{weakWordsCount}</span>)
+                  </StatefulActionButton>
+                )}
+              </div>
             </div>
 
-            {/* Area Data Bawah Terbuka (Tanpa Kotak Tabel CRUD) */}
-            <div className="space-y-4">
+            {/* Tingkat 3: Workbench Data HSK (Perlu Diulang & Riwayat Sesi) */}
+            <div className="studio-sheet space-y-5 p-6 lg:p-7">
               <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                 <div
                   role="tablist"
                   aria-label="Data HSK"
-                  className="studio-liquid-pill inline-flex items-center gap-1 rounded-xl p-1"
+                  className="studio-segmented rounded-2xl"
                 >
                   {(
                     [
@@ -901,7 +778,7 @@ export function HskArenaTab({
                         role="tab"
                         aria-selected={active}
                         onClick={() => setDataTab(tab.id)}
-                        className={`relative flex h-9 items-center gap-2 rounded-[9px] px-3.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${
+                        className={`relative flex h-10 items-center gap-2 rounded-xl px-3.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] ${
                           active
                             ? "text-[var(--text-primary)]"
                             : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -911,7 +788,7 @@ export function HskArenaTab({
                           <motion.div
                             layoutId="hsk-data-tab-pill"
                             transition={PILL_SPRING}
-                            className="studio-segmented-active pointer-events-none absolute inset-0 rounded-[9px]"
+                            className="studio-segmented-active pointer-events-none absolute inset-0 rounded-xl"
                           />
                         )}
                         <span className="relative z-10">{tab.label}</span>
@@ -924,10 +801,10 @@ export function HskArenaTab({
                 </div>
 
                 {dataTab === "weak" ? (
-                  <div className="flex h-9 w-full items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-3 transition-colors focus-within:border-[var(--accent)] focus-within:bg-[var(--bg-canvas)] sm:w-72">
+                  <div className="studio-search-shell h-11 w-full gap-2 px-3.5 sm:w-72">
                     <Search
                       aria-hidden="true"
-                      className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
+                      className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
                     />
                     <input
                       type="text"
@@ -935,14 +812,14 @@ export function HskArenaTab({
                       onChange={(e) => setWeakSearch(e.target.value)}
                       placeholder="Cari Hanzi, pinyin, atau arti..."
                       aria-label="Cari kata lemah"
-                      className="h-full min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                      className="h-full min-w-0 flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                     />
                     {weakSearch && (
                       <button
                         type="button"
                         onClick={() => setWeakSearch("")}
                         aria-label="Hapus pencarian"
-                        className="inline-flex h-5 w-5 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -961,10 +838,10 @@ export function HskArenaTab({
                           key={opt.value}
                           type="button"
                           onClick={() => setHistoryModeFilter(opt.value)}
-                          className={`inline-flex h-9 items-center rounded-xl px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${
+                          className={`inline-flex h-9 items-center rounded-full px-3.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] ${
                             activeFilter
                               ? "studio-liquid-pill-inline font-semibold text-[var(--text-primary)]"
-                              : "text-[var(--text-secondary)] hover:bg-[var(--glass-row-hover)] hover:text-[var(--text-primary)]"
+                              : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                           }`}
                         >
                           {opt.label}
@@ -976,20 +853,20 @@ export function HskArenaTab({
               </div>
 
               {showPlaceholder ? (
-                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  <div className="studio-shimmer h-36 rounded-2xl" />
-                  <div className="studio-shimmer h-36 rounded-2xl" />
-                  <div className="studio-shimmer h-36 rounded-2xl" />
-                  <div className="studio-shimmer h-36 rounded-2xl" />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  <div className="studio-shimmer h-36 rounded-[20px]" />
+                  <div className="studio-shimmer h-36 rounded-[20px]" />
+                  <div className="studio-shimmer h-36 rounded-[20px]" />
+                  <div className="studio-shimmer h-36 rounded-[20px]" />
                 </div>
               ) : dataTab === "weak" ? (
                 weakWords.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[var(--border-strong)] px-6 py-10 text-center text-sm text-[var(--text-secondary)]">
+                  <div className="rounded-[20px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-10 text-center text-sm text-[var(--text-secondary)]">
                     Belum ada kata salah tercatat. Mulai sesi untuk
-                    mengumpulkan ubin kosakata yang perlu diulang.
+                    mengumpulkan kosakata yang perlu diulang.
                   </div>
                 ) : filteredWeakWords.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[var(--border-strong)] px-6 py-10 text-center text-sm text-[var(--text-secondary)]">
+                  <div className="rounded-[20px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-10 text-center text-sm text-[var(--text-secondary)]">
                     <p>
                       Tidak ada kosakata yang cocok dengan &ldquo;{weakSearch}
                       &rdquo;.
@@ -997,17 +874,18 @@ export function HskArenaTab({
                     <button
                       type="button"
                       onClick={() => setWeakSearch("")}
-                      className="studio-liquid-pill-inline mt-3 inline-flex h-8 items-center rounded-lg px-3 text-xs font-semibold text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                      className="studio-liquid-pill-inline mt-3 inline-flex h-9 items-center rounded-full px-3.5 text-xs font-semibold text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
                     >
                       Reset Pencarian
                     </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     {filteredWeakWords.map((w) => (
                       <div
                         key={w.id}
-                        className="hsk-flash-tile perf-list-item flex flex-col justify-between gap-3 rounded-2xl p-4"
+                        tabIndex={0}
+                        className="studio-interactive-card perf-list-item flex flex-col justify-between gap-4 p-5 focus-visible:outline-none"
                       >
                         <div>
                           <div className="flex items-start justify-between gap-2">
@@ -1024,9 +902,12 @@ export function HskArenaTab({
                           </div>
 
                           {(showPinyin && w.pinyin) || w.level ? (
-                            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
                               {showPinyin && w.pinyin && (
-                                <span className="font-mono-nums text-xs font-medium text-[var(--text-primary)]">
+                                <span
+                                  className="font-mono-nums text-xs font-semibold"
+                                  style={{ color: "rgb(var(--mod-rgb))" }}
+                                >
                                   {w.pinyin}
                                 </span>
                               )}
@@ -1038,12 +919,12 @@ export function HskArenaTab({
                             </div>
                           ) : null}
 
-                          <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                          <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
                             {w.definition}
                           </p>
                         </div>
 
-                        <div className="flex items-center justify-end border-t border-[var(--border-soft)] pt-2.5">
+                        <div className="flex items-center justify-end border-t border-[var(--border-soft)] pt-3">
                           <InspectHanziButton
                             label="Bedah"
                             compact
@@ -1055,15 +936,15 @@ export function HskArenaTab({
                   </div>
                 )
               ) : recentAttempts.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[var(--border-strong)] px-6 py-10 text-center text-sm text-[var(--text-secondary)]">
+                <div className="rounded-[20px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-10 text-center text-sm text-[var(--text-secondary)]">
                   Belum ada riwayat percobaan tersimpan.
                 </div>
               ) : filteredAttempts.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[var(--border-strong)] px-6 py-10 text-center text-sm text-[var(--text-secondary)]">
+                <div className="rounded-[20px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-10 text-center text-sm text-[var(--text-secondary)]">
                   Belum ada sesi untuk filter mode ini.
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {filteredAttempts.map((att) => {
                     const tone = getScoreTone(att.score_percent);
                     const barWidth = Math.max(
@@ -1073,7 +954,8 @@ export function HskArenaTab({
                     return (
                       <div
                         key={att.id}
-                        className="hsk-history-strip perf-list-item flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3.5 sm:flex-nowrap"
+                        tabIndex={0}
+                        className="studio-glass-row perf-list-item flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 focus-visible:outline-none sm:flex-nowrap sm:px-5"
                       >
                         <div className="flex min-w-[160px] items-center gap-2.5">
                           <span
@@ -1170,7 +1052,7 @@ export function HskArenaTab({
                       setSession(null);
                       setSecondsLeft(null);
                     }}
-                    className="rounded-lg px-2 py-1 text-sm font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45"
+                    className="rounded-lg px-2 py-1 text-sm font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:opacity-45"
                   >
                     Akhiri Sesi
                   </button>
@@ -1187,16 +1069,14 @@ export function HskArenaTab({
                     }%`,
                   }}
                   transition={CARD_SPRING}
-                  className="h-full rounded-full bg-[var(--accent)]"
+                  style={{ backgroundColor: "rgb(var(--mod-rgb))" }}
+                  className="h-full rounded-full"
                 />
               </div>
             </div>
 
             {/* Kartu Tengah Lapang dengan Transisi Soal Horizontal */}
-            <SpotlightCard
-              variant="elevated"
-              className="overflow-hidden p-6 lg:p-8"
-            >
+            <div className="studio-sheet overflow-hidden p-6 sm:p-8 lg:p-10">
               <AnimatePresence mode="wait" custom={questionDir} initial={false}>
                 <motion.div
                   key={activeQuestion.id}
@@ -1227,7 +1107,10 @@ export function HskArenaTab({
                       </p>
                       {session.session_meta.show_pinyin &&
                         activeQuestion.pinyin && (
-                          <p className="font-mono-nums mt-3 text-base font-medium text-[var(--accent)] lg:text-lg">
+                          <p
+                            style={{ color: "rgb(var(--mod-rgb))" }}
+                            className="font-mono-nums mt-3 text-base font-medium lg:text-lg"
+                          >
                             {activeQuestion.pinyin}
                           </p>
                         )}
@@ -1255,7 +1138,7 @@ export function HskArenaTab({
                             [activeQuestion.id]: !prev[activeQuestion.id],
                           }))
                         }
-                        className="rounded-sm text-sm font-medium text-[var(--text-muted)] underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                        className="rounded-sm text-sm font-medium text-[var(--text-muted)] underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
                       >
                         {revealedHints[activeQuestion.id]
                           ? "Sembunyikan Hint"
@@ -1278,8 +1161,8 @@ export function HskArenaTab({
                     </div>
                   )}
 
-                  {/* 4 Kartu Pilihan Jawaban dengan Pintasan 1-4 + Hover Lift & Tap */}
-                  <div className="mt-7 grid gap-3 sm:grid-cols-2">
+                  {/* 4 Kartu Pilihan Jawaban dengan Pintasan 1-4 & Signature Outline */}
+                  <div className="mt-7 grid gap-3.5 sm:grid-cols-2">
                     {activeQuestion.options.map((opt, optIdx) => {
                       const userChoice = selectedAnswers[activeQuestion.id];
                       const isSelected = userChoice === opt;
@@ -1288,26 +1171,22 @@ export function HskArenaTab({
                       const isAnswered = Boolean(userChoice);
                       const isCorrectOption =
                         opt === activeQuestion.correct_answer;
-                      const lockedOption =
-                        isSubmitting || (isLatihan && isAnswered);
+                      const showFeedback = isLatihan && isAnswered;
+                      const lockedOption = isSubmitting || showFeedback;
 
-                      let cardClass =
-                        "border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--glass-row-hover)]";
-
-                      if (isLatihan && isAnswered) {
+                      let optionSurfaceClass =
+                        "studio-interactive-card text-[var(--text-primary)]";
+                      if (showFeedback) {
                         if (isCorrectOption) {
-                          cardClass =
-                            "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)]";
+                          optionSurfaceClass =
+                            "rounded-[20px] border border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)] transition-colors";
                         } else if (isSelected) {
-                          cardClass =
-                            "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)]";
+                          optionSurfaceClass =
+                            "rounded-[20px] border border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)] transition-colors";
                         } else {
-                          cardClass =
-                            "border-[var(--border-soft)] bg-transparent text-[var(--text-muted)] opacity-60";
+                          optionSurfaceClass =
+                            "rounded-[20px] border border-[var(--border-soft)] bg-transparent text-[var(--text-muted)] opacity-55 transition-colors";
                         }
-                      } else if (isSelected) {
-                        cardClass =
-                          "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]";
                       }
 
                       return (
@@ -1315,7 +1194,9 @@ export function HskArenaTab({
                           key={`${activeQuestion.id}-${optIdx}`}
                           type="button"
                           disabled={lockedOption}
-                          whileHover={!lockedOption ? { y: -2 } : undefined}
+                          data-selected={
+                            isSelected && !showFeedback ? "true" : undefined
+                          }
                           whileTap={!lockedOption ? { scale: 0.985 } : undefined}
                           transition={CARD_SPRING}
                           onClick={() =>
@@ -1324,9 +1205,19 @@ export function HskArenaTab({
                               [activeQuestion.id]: opt,
                             }))
                           }
-                          className={`flex items-center gap-3.5 rounded-xl border px-4 py-4 text-left text-[15px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 lg:text-base ${cardClass}`}
+                          className={`flex items-center gap-3.5 px-4 py-4 text-left text-[15px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] lg:text-base ${optionSurfaceClass}`}
                         >
-                          <kbd className="font-mono-nums inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--text-secondary)]">
+                          <kbd
+                            style={
+                              isSelected && !showFeedback
+                                ? {
+                                    borderColor: "rgba(var(--mod-rgb), 0.55)",
+                                    color: "rgb(var(--mod-rgb))",
+                                  }
+                                : undefined
+                            }
+                            className="font-mono-nums inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--text-secondary)]"
+                          >
                             {optIdx + 1}
                           </kbd>
                           <span className="font-hanzi-body font-medium leading-snug">
@@ -1368,7 +1259,7 @@ export function HskArenaTab({
                     )}
                 </motion.div>
               </AnimatePresence>
-            </SpotlightCard>
+            </div>
 
             {/* Kontrol Navigasi Bawah (Pola 2: Satu Tombol Utama Dinamis h-11) */}
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1380,7 +1271,7 @@ export function HskArenaTab({
                     setQuestionDir(-1);
                     setCurrentIdx((i) => Math.max(0, i - 1));
                   }}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:opacity-40"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:pointer-events-none disabled:opacity-40"
                 >
                   &larr; Sebelumnya
                 </button>
@@ -1401,7 +1292,7 @@ export function HskArenaTab({
                       Math.min(session.questions.length - 1, i + 1)
                     );
                   }}
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-black/10 bg-[#141413] px-5 text-sm font-semibold text-[#FAF9F6] shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-[background-color,border-color,color,opacity,box-shadow] duration-200 hover:border-[var(--accent)] hover:bg-[var(--accent)] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:opacity-45 dark:border-white/15 dark:bg-[#FAF9F6] dark:text-[#141413] dark:hover:border-[var(--accent)] dark:hover:bg-[var(--accent)] dark:hover:text-white"
+                  className="studio-cta-primary inline-flex h-11 items-center justify-center gap-2 rounded-[14px] px-5 text-sm font-semibold transition-[background-color,border-color,color,opacity,box-shadow] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)] disabled:pointer-events-none disabled:opacity-45"
                 >
                   <span>Berikutnya</span>
                   <span aria-hidden="true">&rarr;</span>
@@ -1425,7 +1316,7 @@ export function HskArenaTab({
           </motion.div>
         )}
 
-        {/* FASE 3: HASIL & DIAGNOSTIK */}
+        {/* FASE 3: HASIL & EVALUASI */}
         {phase === "result" && evaluation && (
           <motion.div
             key="hsk-phase-result"
@@ -1445,7 +1336,7 @@ export function HskArenaTab({
                 {(() => {
                   const evalTone = getScoreTone(evaluation.score_percent);
                   return (
-                    <div className="studio-glass-accent-ribbon flex flex-wrap items-center justify-between gap-5 rounded-2xl p-6 lg:p-7">
+                    <div className="studio-glass-accent-ribbon flex flex-wrap items-center justify-between gap-5 p-6 lg:p-8">
                       <div className="flex items-center gap-5">
                         <AccuracyRingSvg percent={evaluation.score_percent} />
                         <div>
@@ -1497,8 +1388,8 @@ export function HskArenaTab({
 
               {/* Blok Evaluasi & Saran Latihan */}
               <motion.div variants={resultUnfoldVariants}>
-                <div className="studio-glass-panel rounded-2xl p-6 lg:p-7">
-                  <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                <div className="studio-pastel-card p-6 lg:p-7">
+                  <h3 className="text-base font-semibold text-[var(--text-primary)]">
                     Evaluasi &amp; Saran Latihan
                   </h3>
                   <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-[var(--text-primary)] lg:text-[15px]">
@@ -1526,7 +1417,7 @@ export function HskArenaTab({
                               key={note.hanzi}
                               className="font-hanzi-body text-base"
                             >
-                              <strong className="text-[var(--accent)]">
+                              <strong style={{ color: "rgb(var(--mod-rgb))" }}>
                                 {note.hanzi}
                               </strong>
                               :{" "}
@@ -1562,9 +1453,9 @@ export function HskArenaTab({
                 </div>
               </motion.div>
 
-              {/* Review Jawaban Salah — Ubin Konsisten .hsk-flash-tile */}
+              {/* Review Jawaban Salah */}
               <motion.div variants={resultUnfoldVariants}>
-                <div className="space-y-3.5">
+                <div className="studio-sheet space-y-4 p-6 lg:p-7">
                   <div className="flex items-center justify-between gap-3">
                     <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
                       Review Jawaban Salah
@@ -1575,58 +1466,56 @@ export function HskArenaTab({
                   </div>
 
                   {evaluation.wrong_items.length === 0 ? (
-                    <div className="hsk-flash-tile rounded-2xl p-6">
-                      <p className="rounded-xl border border-[var(--ok-border)] bg-[var(--ok-bg)] px-4 py-3 text-sm font-medium text-[var(--ok-text)]">
-                        Sempurna — seluruh jawaban Anda benar pada sesi ini.
-                      </p>
-                    </div>
+                    <p className="rounded-xl border border-[var(--ok-border)] bg-[var(--ok-bg)] px-4 py-3 text-sm font-medium text-[var(--ok-text)]">
+                      Sempurna — seluruh jawaban Anda benar pada sesi ini.
+                    </p>
                   ) : (
-                    <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                    <div className="space-y-2.5">
                       {evaluation.wrong_items.map((item, idx) => (
                         <div
                           key={`${item.hanzi}-${idx}`}
-                          className="hsk-flash-tile flex flex-col justify-between gap-3 rounded-2xl p-4"
+                          tabIndex={0}
+                          className="studio-glass-row flex flex-col gap-3 px-4 py-4 focus-visible:outline-none sm:flex-row sm:items-center sm:justify-between sm:px-5"
                         >
-                          <div>
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="flex items-center gap-3">
-                                <span className="studio-hanzi-tile font-hanzi-display inline-flex h-11 min-w-[44px] shrink-0 items-center justify-center rounded-xl px-2.5 text-lg font-semibold text-[var(--text-primary)]">
-                                  {item.hanzi}
-                                </span>
-                                <div>
-                                  {item.pinyin && (
-                                    <p className="font-mono-nums text-xs font-medium text-[var(--text-primary)]">
-                                      {item.pinyin}
-                                    </p>
-                                  )}
-                                  {item.part_of_speech && (
-                                    <p className="text-[11px] text-[var(--text-muted)]">
-                                      {item.part_of_speech}
-                                    </p>
-                                  )}
-                                </div>
+                          <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                            <span className="studio-hanzi-tile font-hanzi-display inline-flex h-12 min-w-[48px] shrink-0 items-center justify-center rounded-xl px-2.5 text-xl font-semibold text-[var(--text-primary)]">
+                              {item.hanzi}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {item.pinyin && (
+                                  <span
+                                    style={{ color: "rgb(var(--mod-rgb))" }}
+                                    className="font-mono-nums text-xs font-semibold"
+                                  >
+                                    {item.pinyin}
+                                  </span>
+                                )}
+                                {item.part_of_speech && (
+                                  <span className="rounded-md border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">
+                                    {item.part_of_speech}
+                                  </span>
+                                )}
                               </div>
-
-                              <InspectHanziButton
-                                label="Bedah Goresan"
-                                compact
-                                onClick={() => onInspectHanzi(item.hanzi)}
-                              />
+                              <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">
+                                {item.definition}
+                              </p>
+                              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                                <span className="font-medium text-[var(--danger-text)]">
+                                  Anda: {item.user_answer || "(Kosong)"}
+                                </span>
+                                <span className="font-semibold text-[var(--ok-text)]">
+                                  Benar: {item.correct_answer}
+                                </span>
+                              </div>
                             </div>
-
-                            <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-                              {item.definition}
-                            </p>
                           </div>
 
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-soft)] pt-2.5 text-xs">
-                            <span className="font-medium text-[var(--danger-text)]">
-                              Anda: {item.user_answer || "(Kosong)"}
-                            </span>
-                            <span className="font-semibold text-[var(--ok-text)]">
-                              Benar: {item.correct_answer}
-                            </span>
-                          </div>
+                          <InspectHanziButton
+                            label="Bedah Goresan"
+                            compact
+                            onClick={() => onInspectHanzi(item.hanzi)}
+                          />
                         </div>
                       ))}
                     </div>
@@ -1665,7 +1554,7 @@ function HskProgressRibbon({
 
   if (showPlaceholder) {
     return (
-      <div className="studio-glass-accent-ribbon rounded-2xl p-5 lg:p-6">
+      <div className="studio-glass-accent-ribbon p-6 lg:p-7">
         <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="flex items-center gap-4">
             <div className="studio-shimmer h-[68px] w-[68px] shrink-0 rounded-full" />
@@ -1692,7 +1581,7 @@ function HskProgressRibbon({
     : "Mulai sesi pertama untuk melacak progres Anda";
 
   return (
-    <div className="studio-glass-accent-ribbon rounded-2xl p-5 lg:p-6">
+    <div className="studio-glass-accent-ribbon p-6 lg:p-7">
       <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
         <div className="flex items-center gap-4 sm:gap-5">
           <AccuracyRingSvg percent={stats.avg_score} hasData={hasAttempts} />

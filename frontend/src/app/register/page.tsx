@@ -101,7 +101,7 @@ export default function RegisterPage() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.18 }}
-            className="mb-5 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-sm leading-relaxed text-[var(--danger-text)]"
+            className="mb-5 rounded-2xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-sm leading-relaxed text-[var(--danger-text)]"
           >
             {errorMsg}
           </motion.div>
@@ -134,7 +134,7 @@ export default function RegisterPage() {
             onChange={(e) => setName(e.target.value)}
             placeholder="Contoh: Budi Santoso"
             disabled={isSubmitting || isSuccess}
-            className="studio-input h-12 px-4 text-[15px]"
+            className="studio-input h-11 px-4 text-[15px]"
           />
         </motion.div>
 
@@ -154,7 +154,7 @@ export default function RegisterPage() {
             onChange={(e) => setEmail(e.target.value)}
             placeholder="nama@email.com"
             disabled={isSubmitting || isSuccess}
-            className="studio-input h-12 px-4 text-[15px]"
+            className="studio-input h-11 px-4 text-[15px]"
           />
         </motion.div>
 
@@ -177,12 +177,12 @@ export default function RegisterPage() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Minimal 8 karakter"
               disabled={isSubmitting || isSuccess}
-              className="studio-input h-12 pr-11 pl-4 text-[15px]"
+              className="studio-input h-11 pr-11 pl-4 text-[15px]"
             />
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              className="absolute inset-y-0 right-0 flex items-center px-3.5 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+              className="absolute inset-y-0 right-0 flex items-center rounded-r-[14px] px-3.5 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
               aria-label={
                 showPassword ? "Sembunyikan password" : "Tampilkan password"
               }

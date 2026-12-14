@@ -86,7 +86,7 @@ export default function LoginPage() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.18 }}
-            className="mb-5 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-sm leading-relaxed text-[var(--danger-text)]"
+            className="mb-5 rounded-2xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-sm leading-relaxed text-[var(--danger-text)]"
           >
             {errorMsg}
           </motion.div>
@@ -117,7 +117,7 @@ export default function LoginPage() {
             onChange={(e) => setEmail(e.target.value)}
             placeholder="nama@email.com"
             disabled={isSubmitting || isSuccess}
-            className="studio-input h-12 px-4 text-[15px]"
+            className="studio-input h-11 px-4 text-[15px]"
           />
         </motion.div>
 
@@ -138,12 +138,12 @@ export default function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Masukkan password"
               disabled={isSubmitting || isSuccess}
-              className="studio-input h-12 pr-11 pl-4 text-[15px]"
+              className="studio-input h-11 pr-11 pl-4 text-[15px]"
             />
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              className="absolute inset-y-0 right-0 flex items-center px-3.5 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+              className="absolute inset-y-0 right-0 flex items-center rounded-r-[14px] px-3.5 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
               aria-label={
                 showPassword ? "Sembunyikan password" : "Tampilkan password"
               }
@@ -184,9 +184,13 @@ export default function LoginPage() {
             setPassword("hantong123");
             setErrorMsg("");
           }}
-          className="inline-flex h-9 items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)]/80 px-4 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+          className="studio-glass-row inline-flex h-11 w-full items-center justify-center gap-2 rounded-[14px] px-4 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
         >
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+          <span
+            aria-hidden="true"
+            style={{ backgroundColor: "rgb(var(--mod-rgb))" }}
+            className="h-1.5 w-1.5 rounded-full"
+          />
           <span>
             Gunakan Akun Demo &middot;{" "}
             <span className="font-mono-nums font-semibold text-[var(--text-primary)]">

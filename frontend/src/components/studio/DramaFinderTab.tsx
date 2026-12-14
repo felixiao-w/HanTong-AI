@@ -12,7 +12,6 @@ import {
   StudioLoadingCard,
   StudioPresetStrip,
 } from "@/components/studio/StudioControls";
-import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { StatefulActionButton } from "@/components/ui/stateful-action-button";
 import {
   ApiError,
@@ -168,106 +167,106 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
 
   return (
     <div className="space-y-6">
-      {/* Command Filter Strip ala Wirecutter */}
-      <div>
-        <SpotlightCard variant="elevated" className="p-6 lg:p-7">
-          <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="studio-search-shell flex-1 gap-3 px-3.5">
-            <FilmIcon className="h-5 w-5 shrink-0 text-[var(--text-muted)]" />
-            <input
-              type="text"
-              value={mood}
-              onChange={(e) => setMood(e.target.value)}
-              placeholder="Ceritakan mood saat ini: ringan anti-stres, misteri tegang..."
-              className="h-full w-full bg-transparent text-[15px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+      {/* Panel Kontrol Pencarian Mood & Filter */}
+      <div className="studio-sheet p-6 lg:p-7">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="studio-search-shell flex-1 gap-3 px-3.5">
+              <FilmIcon className="h-5 w-5 shrink-0 text-[var(--text-muted)]" />
+              <input
+                type="text"
+                value={mood}
+                onChange={(e) => setMood(e.target.value)}
+                placeholder="Ceritakan mood saat ini: ringan anti-stres, misteri tegang..."
+                className="h-full w-full bg-transparent text-[15px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+              />
+            </div>
+
+            <StatefulActionButton
+              type="submit"
+              variant="primary"
+              size="lg"
+              isLoading={isLoading}
+              isSuccess={justSucceeded}
+              loadingText="Mencocokkan..."
+              successText="Selesai"
+              icon={<Sparkles className="h-4 w-4" />}
+              className="shrink-0"
+            >
+              Cocokkan
+            </StatefulActionButton>
+          </div>
+
+          {/* Preset Mood + 4 Inline Dropdowns */}
+          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border-soft)] pt-4">
+            <StudioPresetStrip
+              label="Mood"
+              activeValue={mood}
+              items={MOOD_PRESETS.map((preset) => ({
+                label: preset,
+                value: preset,
+                onClick: () => setMood(preset),
+              }))}
             />
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                aria-label="Waktu Luang"
+                value={timeBudget}
+                onChange={(e) =>
+                  setTimeBudget(e.target.value as DramaTimeBudget)
+                }
+                className="studio-select h-11"
+              >
+                {TIME_BUDGET_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Genre"
+                value={genre}
+                onChange={(e) => setGenre(e.target.value)}
+                className="studio-select h-11"
+              >
+                <option value="">Genre: Semua</option>
+                {GENRE_OPTIONS.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Wilayah"
+                value={region}
+                onChange={(e) => setRegion(e.target.value)}
+                className="studio-select h-11"
+              >
+                {REGION_OPTIONS.map((r) => (
+                  <option key={r.label} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Rating Minimal"
+                value={minRating}
+                onChange={(e) => setMinRating(e.target.value)}
+                className="studio-select h-11"
+              >
+                {MIN_RATING_OPTIONS.map((opt) => (
+                  <option key={opt.label} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-
-          <StatefulActionButton
-            type="submit"
-            variant="primary"
-            size="lg"
-            isLoading={isLoading}
-            isSuccess={justSucceeded}
-            loadingText="Mencocokkan..."
-            successText="Selesai"
-            icon={<Sparkles className="h-4 w-4" />}
-            className="shrink-0"
-          >
-            Cocokkan
-          </StatefulActionButton>
-        </div>
-
-        {/* Preset Mood + 4 Inline Dropdowns */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border-soft)] pt-4">
-          <StudioPresetStrip
-            label="Mood"
-            activeValue={mood}
-            items={MOOD_PRESETS.map((preset) => ({
-              label: preset,
-              value: preset,
-              onClick: () => setMood(preset),
-            }))}
-          />
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <select
-              aria-label="Waktu Luang"
-              value={timeBudget}
-              onChange={(e) => setTimeBudget(e.target.value as DramaTimeBudget)}
-              className="studio-select h-11"
-            >
-              {TIME_BUDGET_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Genre"
-              value={genre}
-              onChange={(e) => setGenre(e.target.value)}
-              className="studio-select h-11"
-            >
-              <option value="">Genre: Semua</option>
-              {GENRE_OPTIONS.map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Wilayah"
-              value={region}
-              onChange={(e) => setRegion(e.target.value)}
-              className="studio-select h-11"
-            >
-              {REGION_OPTIONS.map((r) => (
-                <option key={r.label} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Rating Minimal"
-              value={minRating}
-              onChange={(e) => setMinRating(e.target.value)}
-              className="studio-select h-11"
-            >
-              {MIN_RATING_OPTIONS.map((opt) => (
-                <option key={opt.label} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-          </form>
-        </SpotlightCard>
+        </form>
       </div>
 
       <StudioHistoryBar<DramaRecommendRequest, DramaRecommendResponse>
@@ -298,97 +297,110 @@ export function DramaFinderTab({ onUnauthorized }: DramaFinderTabProps) {
         >
           <RelaxedNoticeBanner notice={result.relaxed_notice} />
 
-          {/* Ringkasan Mood */}
+          {/* Kecocokan Mood */}
           <motion.div variants={resultUnfoldVariants}>
-            <SpotlightCard variant="inset" className="p-6 lg:p-7">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                Ringkasan
+            <div className="studio-pastel-card p-6">
+              <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                Kecocokan Mood
               </h3>
-              <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-[var(--text-primary)] lg:text-[15px]">
+              <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-[var(--text-secondary)] lg:text-[15px]">
                 {result.ai_vibe_check}
               </p>
-            </SpotlightCard>
+            </div>
           </motion.div>
 
-          <div>
+          <div className="flex items-center justify-between gap-3">
             <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
-              Top <span className="font-mono-nums">{result.items.length}</span>{" "}
+              Top{" "}
+              <span className="font-mono-nums tabular-nums">
+                {result.items.length}
+              </span>{" "}
               Kurasi Tontonan
             </h3>
           </div>
 
           {result.items.length === 0 ? (
-            <StudioEmptyState message="Belum ada tontonan yang cocok dengan kriteria ini." />
+            <StudioEmptyState message="Belum ada tontonan yang cocok dengan kriteria saat ini." />
           ) : (
             <motion.div
               variants={resultContainerVariants}
-              className={`studio-bento-grid ${
+              className={`grid gap-4 ${
                 result.items.length === 1
                   ? "md:grid-cols-1"
                   : result.items.length === 2
                   ? "md:grid-cols-2"
-                  : "md:grid-cols-3"
+                  : "md:grid-cols-2 lg:grid-cols-3"
               }`}
             >
-              {result.items.map((item, idx) => (
-                <div
-                  key={`${item.title}-${idx}`}
-                  className="bg-[var(--bg-canvas)]"
-                >
-                  <motion.div variants={resultUnfoldVariants} className="h-full">
-                    <SpotlightCard
-                      as="article"
-                      variant="flush"
-                      className="flex h-full flex-col justify-between p-6 transition-colors hover:bg-[var(--bg-subtle)]/30 lg:p-7"
-                    >
-                      <div>
-                        <div className="mb-4 flex items-center justify-between gap-2">
-                          <span className="font-mono-nums text-sm font-bold text-[var(--accent)]">
-                            0{idx + 1}
+              {result.items.map((item, idx) => {
+                const genreTags = (item.genre || "")
+                  .split(/[,/·]/)
+                  .map((g) => g.trim())
+                  .filter(Boolean);
+                return (
+                  <motion.article
+                    key={`${item.title}-${idx}`}
+                    variants={resultUnfoldVariants}
+                    tabIndex={0}
+                    className="studio-interactive-card flex h-full flex-col justify-between p-6 focus-visible:outline-none"
+                  >
+                    <div>
+                      <div className="mb-4 flex items-center justify-between gap-2">
+                        <span
+                          style={{ color: "rgb(var(--mod-rgb))" }}
+                          className="font-mono-nums tabular-nums text-sm font-bold"
+                        >
+                          0{idx + 1}
+                        </span>
+                        {item.rating !== null && (
+                          <span className="font-mono-nums tabular-nums inline-flex items-center gap-1.5 rounded-full border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2.5 py-0.5 text-xs font-bold text-[var(--warn-text)]">
+                            <StarIcon className="h-3.5 w-3.5" />
+                            <span>{item.rating.toFixed(1)}</span>
                           </span>
-                          {item.rating !== null && (
-                            <span className="font-mono-nums inline-flex items-center gap-1.5 rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2.5 py-1 text-xs font-bold text-[var(--warn-text)]">
-                              <StarIcon className="h-3.5 w-3.5" />
-                              <span>{item.rating.toFixed(1)}</span>
-                            </span>
-                          )}
-                        </div>
-
-                        <h4 className="text-lg font-bold leading-snug text-[var(--text-primary)] lg:text-xl">
-                          {item.title}
-                        </h4>
-                        {item.title_zh && item.title_zh !== item.title && (
-                          <p className="font-hanzi-display mt-1 text-base text-[var(--text-muted)]">
-                            {item.title_zh}
-                          </p>
                         )}
-
-                        <p className="font-mono-nums mt-3 text-sm font-medium text-[var(--text-secondary)]">
-                          {[
-                            item.year ? String(item.year) : null,
-                            item.type || null,
-                            item.region || null,
-                            item.episodes ? `${item.episodes} ep` : null,
-                            item.duration || null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
-
-                        {item.genre && (
-                          <p className="mt-2 text-sm font-semibold text-[var(--accent)]">
-                            {item.genre}
-                          </p>
-                        )}
-
-                        <p className="mt-3.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-                          {item.synopsis || "Sinopsis tidak tersedia."}
-                        </p>
                       </div>
-                    </SpotlightCard>
-                  </motion.div>
-                </div>
-              ))}
+
+                      <h4 className="text-lg font-bold leading-snug text-[var(--text-primary)] lg:text-xl">
+                        {item.title}
+                      </h4>
+                      {item.title_zh && item.title_zh !== item.title && (
+                        <p className="font-hanzi-display mt-1 text-base text-[var(--text-muted)]">
+                          {item.title_zh}
+                        </p>
+                      )}
+
+                      <p className="font-mono-nums mt-3 text-xs font-medium text-[var(--text-secondary)] sm:text-sm">
+                        {[
+                          item.year ? String(item.year) : null,
+                          item.type || null,
+                          item.region || null,
+                          item.episodes ? `${item.episodes} ep` : null,
+                          item.duration || null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+
+                      {genreTags.length > 0 && (
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {genreTags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="inline-flex items-center rounded-full border border-[var(--border-soft)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-secondary)]"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <p className="mt-4 text-sm leading-relaxed text-[var(--text-secondary)]">
+                        {item.synopsis || "Sinopsis tidak tersedia."}
+                      </p>
+                    </div>
+                  </motion.article>
+                );
+              })}
             </motion.div>
           )}
         </motion.div>

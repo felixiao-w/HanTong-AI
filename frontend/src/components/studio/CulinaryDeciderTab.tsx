@@ -11,7 +11,6 @@ import {
   StudioHistoryBar,
   StudioLoadingCard,
 } from "@/components/studio/StudioControls";
-import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { StatefulActionButton } from "@/components/ui/stateful-action-button";
 import {
   ApiError,
@@ -175,100 +174,99 @@ export function CulinaryDeciderTab({
 
   return (
     <div className="space-y-6">
-      {/* Decision Bar Ringkas */}
-      <div>
-        <SpotlightCard variant="elevated" className="p-6 lg:p-7">
-          <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-12">
-          <div className="sm:col-span-3">
-            <select
-              aria-label="Situasi Makan"
-              value={situation}
-              onChange={(e) =>
-                setSituation(e.target.value as CulinarySituation)
-              }
-              className="studio-select h-11 w-full"
-            >
-              {SITUATION_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="sm:col-span-3">
-            <select
-              aria-label="Profil Rasa"
-              value={taste}
-              onChange={(e) => setTaste(e.target.value as CulinaryTaste)}
-              className="studio-select h-11 w-full"
-            >
-              {TASTE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="sm:col-span-3">
-            <input
-              type="text"
-              value={mainIngredient}
-              onChange={(e) => setMainIngredient(e.target.value)}
-              placeholder="Bahan opsional (ayam, tahu...)"
-              className="studio-input h-11 px-3.5 text-sm"
-            />
-          </div>
-
-          <div className="sm:col-span-3">
-            <StatefulActionButton
-              type="submit"
-              variant="primary"
-              size="lg"
-              fullWidth
-              isLoading={isLoading}
-              isSuccess={justSucceeded}
-              loadingText="Memilihkan..."
-              successText="Selesai"
-              icon={<UtensilsIcon className="h-4 w-4" />}
-            >
-              Pilihkan Untuk Saya
-            </StatefulActionButton>
-          </div>
-        </div>
-
-        {/* Baris Tenang Pantangan Keras Terkunci */}
-        <div className="flex flex-wrap items-center gap-2.5 border-t border-[var(--border-soft)] pt-4">
-          <span className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text-secondary)]">
-            <ShieldIcon className="h-4 w-4 text-[var(--ok-text)]" />
-            <span>Pantangan Keras:</span>
-          </span>
-
-          {RESTRICTION_OPTIONS.map((opt) => {
-            const active = restrictions.includes(opt.value);
-            return (
-              <motion.button
-                key={opt.value}
-                type="button"
-                aria-pressed={active}
-                whileTap={{ scale: 0.96 }}
-                onClick={() => toggleRestriction(opt.value)}
-                className={`h-9 rounded-xl border px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45 ${
-                  active
-                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                    : "border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-                }`}
+      {/* Panel Kontrol Keputusan & Pantangan Keras */}
+      <div className="studio-sheet p-6 lg:p-7">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-12">
+            <div className="sm:col-span-3">
+              <select
+                aria-label="Situasi Makan"
+                value={situation}
+                onChange={(e) =>
+                  setSituation(e.target.value as CulinarySituation)
+                }
+                className="studio-select h-11 w-full"
               >
-                {active ? "✓ " : ""}
-                {opt.label}
-              </motion.button>
-            );
-          })}
-        </div>
-          </form>
-        </SpotlightCard>
+                {SITUATION_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-3">
+              <select
+                aria-label="Profil Rasa"
+                value={taste}
+                onChange={(e) => setTaste(e.target.value as CulinaryTaste)}
+                className="studio-select h-11 w-full"
+              >
+                {TASTE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-3">
+              <input
+                type="text"
+                value={mainIngredient}
+                onChange={(e) => setMainIngredient(e.target.value)}
+                placeholder="Bahan opsional (ayam, tahu...)"
+                className="studio-input h-11 px-3.5 text-sm"
+              />
+            </div>
+
+            <div className="sm:col-span-3">
+              <StatefulActionButton
+                type="submit"
+                variant="primary"
+                size="lg"
+                fullWidth
+                isLoading={isLoading}
+                isSuccess={justSucceeded}
+                loadingText="Memilihkan..."
+                successText="Selesai"
+                icon={<UtensilsIcon className="h-4 w-4" />}
+              >
+                Pilihkan Untuk Saya
+              </StatefulActionButton>
+            </div>
+          </div>
+
+          {/* Baris Tenang Pantangan Keras Terkunci */}
+          <div className="flex flex-wrap items-center gap-2.5 border-t border-[var(--border-soft)] pt-4">
+            <span className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text-secondary)]">
+              <ShieldIcon className="h-4 w-4 text-[var(--ok-text)]" />
+              <span>Pantangan Keras:</span>
+            </span>
+
+            {RESTRICTION_OPTIONS.map((opt) => {
+              const active = restrictions.includes(opt.value);
+              return (
+                <motion.button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={active}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => toggleRestriction(opt.value)}
+                  style={active ? { color: "rgb(var(--mod-rgb))" } : undefined}
+                  className={`h-9 rounded-full border px-3.5 text-xs font-medium transition-[border-color,background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:opacity-45 ${
+                    active
+                      ? "border-[rgba(var(--mod-rgb),0.55)] bg-[rgba(var(--mod-rgb),0.12)] font-semibold"
+                      : "border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {active ? "✓ " : ""}
+                  {opt.label}
+                </motion.button>
+              );
+            })}
+          </div>
+        </form>
       </div>
 
       <StudioHistoryBar<CulinaryDecideRequest, CulinaryDecideResponse>
@@ -295,22 +293,24 @@ export function CulinaryDeciderTab({
         >
           <RelaxedNoticeBanner notice={result.relaxed_notice} />
 
-          {/* 1 Hero Verdict Card (Paket Keputusan Final + Keamanan + Alasan Agen) */}
-          <motion.div variants={resultUnfoldVariants}>
-            <SpotlightCard variant="elevated" className="p-6 lg:p-7">
-            <div className="flex flex-wrap items-center gap-2.5 border-b border-[var(--border-soft)] pb-4">
-              <span className="studio-micro-label text-[var(--accent)]">
-                Paket Keputusan Final
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ok-border)] bg-[var(--ok-bg)] px-3 py-1 text-xs font-medium text-[var(--ok-text)]">
-                <ShieldIcon className="h-3.5 w-3.5" />
+          {/* Paket Keputusan (Hidangan Utama & Pendamping) */}
+          <motion.div
+            variants={resultUnfoldVariants}
+            className="studio-sheet space-y-5 p-6 lg:p-7"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-soft)] pb-4">
+              <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
+                Paket Keputusan
+              </h3>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--ok-border)] bg-[var(--ok-bg)] px-3.5 py-1 text-xs font-medium text-[var(--ok-text)]">
+                <ShieldIcon className="h-3.5 w-3.5 shrink-0" />
                 <span>{result.safety_note}</span>
               </span>
             </div>
 
             {result.primary_dish ? (
               <div
-                className={`studio-bento-grid mt-5 ${
+                className={`grid gap-4 ${
                   result.companion_dish ? "md:grid-cols-2" : "md:grid-cols-1"
                 }`}
               >
@@ -322,7 +322,7 @@ export function CulinaryDeciderTab({
                 />
                 {result.companion_dish && (
                   <VerdictDishBlock
-                    label="Hidangan Pendamping"
+                    label="Pendamping"
                     dish={result.companion_dish}
                     isPrimary={false}
                     onInspectHanzi={onInspectHanzi}
@@ -330,39 +330,46 @@ export function CulinaryDeciderTab({
                 )}
               </div>
             ) : (
-              <p className="mt-5 text-sm text-[var(--text-muted)]">
+              <p className="text-sm text-[var(--text-muted)]">
                 Tidak ada menu yang memenuhi seluruh pantangan keras Anda.
               </p>
             )}
-
-            {/* Blok Alasan Pilihan */}
-            <div className="mt-5 rounded-xl bg-[var(--bg-subtle)]/65 p-5">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                Alasan Pilihan
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-[var(--text-primary)] lg:text-[15px]">
-                {result.ai_decision_reason}
-              </p>
-            </div>
-            </SpotlightCard>
           </motion.div>
 
-          {/* Daftar Kandidat Aman */}
+          {/* Alasan Rekomendasi */}
+          <motion.div
+            variants={resultUnfoldVariants}
+            className="studio-pastel-card p-6"
+          >
+            <h3 className="text-base font-semibold text-[var(--text-primary)]">
+              Alasan Rekomendasi
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)] lg:text-[15px]">
+              {result.ai_decision_reason}
+            </p>
+          </motion.div>
+
+          {/* Kandidat Lainnya */}
           {result.items.length > 0 && (
-            <motion.div variants={resultUnfoldVariants}>
-              <SpotlightCard variant="surface" className="p-6 lg:p-7">
-              <div className="border-b border-[var(--border-soft)] pb-4">
+            <motion.div
+              variants={resultUnfoldVariants}
+              className="studio-sheet space-y-4 p-6 lg:p-7"
+            >
+              <div className="flex items-center justify-between gap-3 border-b border-[var(--border-soft)] pb-4">
                 <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
-                  Kandidat Aman Lainnya (
-                  <span className="font-mono-nums">{result.items.length}</span>)
+                  Kandidat Lainnya
                 </h3>
+                <span className="font-mono-nums tabular-nums inline-flex h-6 items-center rounded-lg border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-2.5 text-xs font-semibold text-[var(--text-secondary)]">
+                  {result.items.length} menu
+                </span>
               </div>
 
-              <div className="divide-y divide-[var(--border-soft)]">
+              <div className="space-y-2.5">
                 {result.items.map((item, idx) => (
                   <div
                     key={`${item.dish_id}-${idx}`}
-                    className="flex flex-wrap items-center justify-between gap-4 py-4 text-sm"
+                    tabIndex={0}
+                    className="studio-glass-row flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 text-sm focus-visible:outline-none sm:px-5"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-2.5">
@@ -394,7 +401,6 @@ export function CulinaryDeciderTab({
                   </div>
                 ))}
               </div>
-              </SpotlightCard>
             </motion.div>
           )}
         </motion.div>
@@ -415,15 +421,18 @@ function VerdictDishBlock({
   onInspectHanzi: (chars: string) => void;
 }) {
   return (
-    <div className="bg-[var(--bg-canvas)]">
-      <div
-        className={`flex h-full flex-col justify-between p-5 lg:p-6 ${
-          isPrimary ? "bg-[var(--accent-soft)]/55" : "bg-[var(--bg-subtle)]/35"
-        }`}
-      >
+    <div
+      tabIndex={0}
+      className="studio-interactive-card flex h-full flex-col justify-between p-6 focus-visible:outline-none"
+    >
       <div>
         <div className="flex items-center justify-between gap-2">
-          <span className="studio-micro-label text-[var(--accent)]">
+          <span
+            style={isPrimary ? { color: "rgb(var(--mod-rgb))" } : undefined}
+            className={`studio-micro-label ${
+              isPrimary ? "" : "text-[var(--text-muted)]"
+            }`}
+          >
             {label}
           </span>
           {dish.region && (
@@ -433,22 +442,27 @@ function VerdictDishBlock({
           )}
         </div>
 
-        <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-2">
+        <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2">
           <h4 className="text-lg font-bold text-[var(--text-primary)] lg:text-xl">
             {dish.dish_id}
           </h4>
           {dish.dish_zh && (
-            <span className="font-hanzi-display text-2xl font-bold text-[var(--accent)]">
+            <span
+              style={isPrimary ? { color: "rgb(var(--mod-rgb))" } : undefined}
+              className={`font-hanzi-display text-2xl font-bold ${
+                isPrimary ? "" : "text-[var(--text-secondary)]"
+              }`}
+            >
               {dish.dish_zh}
             </span>
           )}
         </div>
 
-        <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+        <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
           {dish.description_id || dish.flavor_profile}
         </p>
 
-        <div className="mt-3.5 space-y-1 text-sm text-[var(--text-secondary)]">
+        <div className="mt-4 space-y-1.5 border-t border-[var(--border-soft)] pt-3.5 text-sm text-[var(--text-secondary)]">
           <p>
             <strong className="text-[var(--text-primary)]">Rasa:</strong>{" "}
             {dish.flavor_profile || "-"} ({dish.spicy_level || "-"})
@@ -467,11 +481,10 @@ function VerdictDishBlock({
       </div>
 
       {containsCjk(dish.dish_zh) && (
-        <div className="mt-4 flex justify-end">
+        <div className="mt-4 flex justify-end border-t border-[var(--border-soft)] pt-3">
           <InspectHanziButton onClick={() => onInspectHanzi(dish.dish_zh)} />
         </div>
       )}
-      </div>
     </div>
   );
 }

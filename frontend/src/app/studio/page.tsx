@@ -60,13 +60,7 @@ import type {
   UserPublic,
 } from "@/types/api";
 
-const COLLAPSED_WIDTH = 76;
-const EXPANDED_WIDTH = 264;
 const HOVER_LEAVE_DELAY_MS = 160;
-const SIDEBAR_SYNC_TRANSITION = {
-  duration: 0.26,
-  ease: [0.22, 1, 0.36, 1] as const,
-};
 
 const TAB_TO_BACKEND_MODULE: Record<StudioTabId, string> = {
   hsk: "hsk_quiz",
@@ -213,7 +207,6 @@ function StudioWorkspaceContent() {
   activeTabRef.current = activeTab;
 
   const isExpanded = isPinned || isHovered;
-  const sidebarWidth = isExpanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH;
 
   const clearLeaveTimer = useCallback(() => {
     if (leaveTimerRef.current !== null) {
@@ -497,28 +490,40 @@ function StudioWorkspaceContent() {
       data-module={activeTab}
       className="studio-workspace-bg min-h-screen overflow-x-clip text-[var(--text-primary)]"
     >
-      {/* Desktop Auto-Hover & Pin Expandable Sidebar (76px -> 264px, Synchronized Push-Layout) */}
-      <motion.aside
-        initial={false}
-        animate={{ width: sidebarWidth }}
-        transition={SIDEBAR_SYNC_TRANSITION}
+      {/* Invisible Left-Edge Hit Zone agar kursor mentok kiri langsung memicu kapsul */}
+      <div
+        aria-hidden="true"
+        onMouseEnter={handleSidebarMouseEnter}
+        onMouseMove={handleSidebarMouseMove}
+        onMouseLeave={handleSidebarMouseLeave}
+        className="fixed inset-y-0 left-0 z-30 hidden w-3 lg:block"
+      />
+
+      {/* Desktop Gaya A: Floating Capsule (64px) -> Full-Edge Docked Panel (256px) */}
+      <aside
+        data-expanded={isExpanded ? "true" : "false"}
         onMouseEnter={handleSidebarMouseEnter}
         onMouseMove={handleSidebarMouseMove}
         onMouseLeave={handleSidebarMouseLeave}
         aria-label="Navigasi Studio"
-        className="fixed inset-y-0 left-0 z-30 hidden border-r border-[var(--border-soft)] bg-[var(--bg-shell)] text-[var(--text-primary)] lg:block"
+        className={`studio-floating-sidebar fixed z-30 hidden overflow-hidden transition-[width,top,bottom,left,border-radius,padding,box-shadow,border-color] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] lg:flex lg:flex-col ${
+          isExpanded
+            ? "top-0 bottom-0 left-0 w-[256px] rounded-[0_24px_24px_0] py-[23px] pl-[21px] pr-3"
+            : "top-3 bottom-3 left-3 w-[64px] rounded-[32px] py-[11px] px-[9px]"
+        }`}
       >
-
-        <div className="flex h-full w-full flex-col justify-between overflow-x-hidden px-3 py-5">
-          <div className="space-y-6">
-            {/* Atas: Brand Mark (terjangkar tepat di tengah rel 76px) + Tombol Pin/Auto-Hide */}
-            <div className="flex h-9 items-center justify-between pl-[8px] pr-1">
+        <div className="flex h-full w-full flex-col justify-between overflow-x-hidden">
+          <div className="space-y-5">
+            {/* Atas: Brand Mark terkunci presisi di tengah kapsul 64px + Judul & Pin saat expanded */}
+            <div className="flex h-11 items-center justify-between">
               <TransitionLink
                 href="/"
-                className="flex min-w-0 items-center gap-3"
+                className="flex min-w-0 items-center"
                 title={!isExpanded ? "HanTong" : undefined}
               >
-                <HanTongLogo size="sm" />
+                <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center">
+                  <HanTongLogo size="sm" />
+                </span>
                 <AnimatePresence initial={false}>
                   {isExpanded && (
                     <motion.span
@@ -527,7 +532,7 @@ function StudioWorkspaceContent() {
                       animate={{ opacity: 1, x: 0 }}
                       exit={{ opacity: 0, x: -8 }}
                       transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                      className="truncate whitespace-nowrap text-base font-bold tracking-tight text-[var(--text-primary)]"
+                      className="ml-1.5 truncate whitespace-nowrap text-base font-bold tracking-tight text-[var(--sb-text)]"
                     >
                       HanTong
                     </motion.span>
@@ -556,11 +561,14 @@ function StudioWorkspaceContent() {
                         ? "Aktifkan mode Auto-Hover sidebar"
                         : "Kunci sidebar tetap terbuka"
                     }
-                    className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${
+                    className={`mr-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${
                       isPinned
-                        ? "bg-[var(--accent-soft)] text-[var(--accent)]"
-                        : "text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                        ? "bg-[var(--sb-active-bg)]"
+                        : "text-[var(--sb-text-muted)] hover:bg-[var(--sb-hover-bg)] hover:text-[var(--sb-text)]"
                     }`}
+                    style={
+                      isPinned ? { color: "rgb(var(--mod-rgb))" } : undefined
+                    }
                   >
                     <PinIcon className="h-4 w-4" />
                   </motion.button>
@@ -568,7 +576,7 @@ function StudioWorkspaceContent() {
               </AnimatePresence>
             </div>
 
-            {/* Tengah: 6 Menu Sejajar dengan Shared-Element Spring Pill Dock */}
+            {/* Tengah: 6 Menu dengan Sumbu Ikon Tetap (0 Lompatan Vertikal) & Active Dot Minimalis */}
             <nav aria-label="6 Modul Interactive Studio" className="space-y-1.5">
               {STUDIO_MODULES.map((item, idx) => {
                 const Icon = item.icon;
@@ -580,35 +588,42 @@ function StudioWorkspaceContent() {
                     aria-current={isActive ? "page" : undefined}
                     title={!isExpanded ? item.label : undefined}
                     onClick={() => switchTab(item.id)}
-                    className={`group relative flex h-11 w-full items-center overflow-hidden rounded-xl pl-4 pr-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${
+                    className={`group relative flex h-11 w-full items-center overflow-hidden text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${
+                      isExpanded ? "rounded-xl" : "rounded-full"
+                    } ${
                       isActive
-                        ? "font-semibold text-[var(--text-primary)]"
-                        : "font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                        ? "font-semibold text-[var(--sb-text)]"
+                        : "font-medium text-[var(--sb-text-muted)] hover:bg-[var(--sb-hover-bg)] hover:text-[var(--sb-text)]"
                     }`}
                   >
                     {isActive && (
                       <motion.div
                         layoutId="studio-sidebar-active-pill"
                         transition={PILL_SPRING}
-                        className="studio-sidebar-active-pill pointer-events-none absolute inset-0 rounded-xl"
-                      >
+                        className={`pointer-events-none absolute inset-0 bg-[var(--sb-active-bg)] ${
+                          isExpanded ? "rounded-xl" : "rounded-full"
+                        }`}
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex h-11 w-11 shrink-0 items-center justify-center">
+                      <Icon
+                        style={
+                          isActive ? { color: "rgb(var(--mod-rgb))" } : undefined
+                        }
+                        className={`h-5 w-5 transition-colors ${
+                          isActive
+                            ? ""
+                            : "text-[var(--sb-text-muted)] group-hover:text-[var(--sb-text)]"
+                        }`}
+                      />
+                      {isActive && !isExpanded && (
                         <span
                           aria-hidden="true"
                           style={{ backgroundColor: "rgb(var(--mod-rgb))" }}
-                          className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full"
+                          className="absolute bottom-1 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full"
                         />
-                      </motion.div>
-                    )}
-                    <Icon
-                      style={
-                        isActive ? { color: "rgb(var(--mod-rgb))" } : undefined
-                      }
-                      className={`relative z-10 h-5 w-5 shrink-0 transition-colors ${
-                        isActive
-                          ? ""
-                          : "text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]"
-                      }`}
-                    />
+                      )}
+                    </span>
                     <AnimatePresence initial={false}>
                       {isExpanded && (
                         <motion.span
@@ -618,23 +633,30 @@ function StudioWorkspaceContent() {
                           exit={{ opacity: 0, x: -8 }}
                           transition={{
                             duration: 0.18,
-                            delay: idx * 0.022,
+                            delay: idx * 0.02,
                             ease: [0.22, 1, 0.36, 1],
                           }}
-                          className="relative z-10 ml-3.5 truncate whitespace-nowrap"
+                          className="relative z-10 ml-1 flex-1 truncate whitespace-nowrap"
                         >
                           {item.label}
                         </motion.span>
                       )}
                     </AnimatePresence>
+                    {isActive && isExpanded && (
+                      <span
+                        aria-hidden="true"
+                        style={{ backgroundColor: "rgb(var(--mod-rgb))" }}
+                        className="relative z-10 mr-3.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                      />
+                    )}
                   </button>
                 );
               })}
             </nav>
           </div>
 
-          {/* Bawah: Adaptif sempurna saat terlipat (76px) maupun terbuka (264px) */}
-          <div className="border-t border-[var(--border-soft)] pt-4">
+          {/* Bawah: Footer Tema + Profil/Logout bebas overflow di 64px maupun 256px */}
+          <div className="border-t border-[var(--sb-divider)] pt-3">
             {isExpanded ? (
               <motion.div
                 initial={{ opacity: 0 }}
@@ -644,16 +666,16 @@ function StudioWorkspaceContent() {
               >
                 <ThemeToggle fullWidth />
 
-                <div className="flex items-center justify-between gap-2.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--sb-divider)] bg-[var(--sb-surface)] px-2.5 py-2">
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <span className="font-mono-nums inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-xs font-bold text-[var(--accent)]">
+                    <span className="font-mono-nums inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--sb-active-bg)] text-xs font-bold text-[var(--sb-text)]">
                       {userInitials}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                      <p className="truncate text-sm font-semibold text-[var(--sb-text)]">
                         {user?.name || "Pengguna"}
                       </p>
-                      <p className="truncate text-xs text-[var(--text-muted)]">
+                      <p className="truncate text-xs text-[var(--sb-text-muted)]">
                         {user?.email || ""}
                       </p>
                     </div>
@@ -664,7 +686,7 @@ function StudioWorkspaceContent() {
                     onClick={(e) => void handleLogout(e)}
                     title="Keluar dari akun"
                     aria-label="Keluar dari akun"
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-muted)] transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--sb-text-muted)] transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45"
                   >
                     <LogoutIcon className="h-4 w-4" />
                   </button>
@@ -675,7 +697,7 @@ function StudioWorkspaceContent() {
                 <ThemeToggle compact />
                 <div
                   title={`${user?.name || "Pengguna"} (${user?.email || ""})`}
-                  className="font-mono-nums inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] text-xs font-bold text-[var(--accent)]"
+                  className="font-mono-nums inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--sb-divider)] bg-[var(--sb-surface)] text-xs font-bold text-[var(--sb-text)]"
                 >
                   {userInitials}
                 </div>
@@ -685,7 +707,7 @@ function StudioWorkspaceContent() {
                   onClick={(e) => void handleLogout(e)}
                   title="Keluar dari akun"
                   aria-label="Keluar dari akun"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-muted)] transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--sb-text-muted)] transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45"
                 >
                   <LogoutIcon className="h-4 w-4" />
                 </button>
@@ -693,7 +715,7 @@ function StudioWorkspaceContent() {
             )}
           </div>
         </div>
-      </motion.aside>
+      </aside>
 
       {/* Mobile Drawer Sidebar */}
       <AnimatePresence>
@@ -811,10 +833,10 @@ function StudioWorkspaceContent() {
         )}
       </AnimatePresence>
 
-      {/* Main Workspace Canvas: Synchronized Push-Layout serempak mengikuti isExpanded */}
+      {/* Main Workspace Canvas: Synchronized Push-Layout mengikuti isExpanded (88px kapsul 12+64+12 <-> 256px full-edge docked) */}
       <div
-        className={`flex min-h-screen min-w-0 flex-1 flex-col transition-[padding-left] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          isExpanded ? "lg:pl-[264px]" : "lg:pl-[76px]"
+        className={`flex min-h-screen min-w-0 flex-1 flex-col transition-[padding-left] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isExpanded ? "lg:pl-[256px]" : "lg:pl-[88px]"
         }`}
       >
         {/* Mobile Top Bar */}
@@ -856,7 +878,7 @@ function StudioWorkspaceContent() {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-          className="[contain:layout_style] mx-auto w-full max-w-[1440px] flex-1 px-6 py-8 sm:px-8 lg:px-12 lg:py-10 xl:px-14"
+          className="[contain:layout_style] mx-auto w-full max-w-[1440px] flex-1 px-6 py-7 sm:px-8 lg:px-12 lg:py-9 xl:px-14"
         >
           {/* Transisi bersih anti-flicker antar modul studio (Header + Konten satu kesatuan) */}
           <div className="relative">
@@ -869,36 +891,41 @@ function StudioWorkspaceContent() {
                 exit="exit"
                 className="w-full"
               >
-                {/* Header Modul Full-Canvas (disembunyikan saat Zen Focus Mode HSK aktif) */}
+                {/* Header Modul Editorial (disembunyikan saat Zen Focus Mode HSK aktif) */}
                 {!hideModuleHeader && (
-                  <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-soft)] pb-6">
+                  <header className="mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-soft)] pb-6 lg:mb-9">
                     <div className="min-w-0 flex-1">
-                      <h1 className="text-3xl font-bold tracking-tight text-[var(--text-primary)] lg:text-[34px]">
+                      <h1 className="text-[28px] font-semibold leading-[1.15] tracking-[-0.03em] text-[var(--text-primary)] sm:text-[32px]">
                         {activeModule.label}
                       </h1>
-                      <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-[var(--text-secondary)] lg:text-base">
+                      <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
                         {activeModule.subtitle}
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      {activeModule.hasPinyinToggle && renderModulePinyinToggle()}
-                      <button
-                        type="button"
-                        onClick={() => setAssistantOpen(true)}
-                        aria-label="Buka Asisten HanTong (Ctrl+K)"
-                        className="studio-liquid-pill inline-flex h-9 items-center gap-2 rounded-xl px-3.5 text-sm font-medium text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
-                      >
-                        <Sparkles
-                          className="h-4 w-4 shrink-0"
-                          style={{ color: "rgb(var(--mod-rgb))" }}
-                        />
-                        <span>Asisten</span>
-                        <kbd className="font-mono-nums hidden rounded-lg border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] sm:inline-flex">
-                          Ctrl K
-                        </kbd>
-                      </button>
-                    </div>
-                  </div>
+                    {(activeModule.hasPinyinToggle || !isAssistantLocked) && (
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {activeModule.hasPinyinToggle && renderModulePinyinToggle()}
+                        {!isAssistantLocked && (
+                          <button
+                            type="button"
+                            onClick={() => setAssistantOpen(true)}
+                            aria-label="Buka Asisten HanTong (Ctrl+K)"
+                            className="studio-liquid-pill hidden h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)] lg:inline-flex"
+                          >
+                            <Sparkles
+                              aria-hidden="true"
+                              className="h-4 w-4 shrink-0"
+                              style={{ color: "rgb(var(--mod-rgb))" }}
+                            />
+                            <span>Asisten</span>
+                            <kbd className="font-mono-nums rounded-full border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                              Ctrl K
+                            </kbd>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </header>
                 )}
 
                 {!authChecked || !user ? (

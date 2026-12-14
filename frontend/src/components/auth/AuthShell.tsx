@@ -17,7 +17,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ThemeToggle } from "@/components/ThemeProvider";
 import { FluidAuroraCanvas } from "@/components/ui/fluid-aurora-canvas";
 import { HanTongLogo } from "@/components/ui/hantong-logo";
-import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { TransitionLink } from "@/components/ui/transition-link";
 
 interface AuthShellProps {
@@ -239,14 +238,12 @@ export function AuthShell({
   const activeHanziInfo = HANZI_SLIDE_DATA[selectedHanzi];
 
   return (
-    <div className="relative min-h-[100dvh] overflow-hidden bg-[var(--bg-shell)] text-[var(--text-primary)]">
-      {/* Latar Living Full-Bleed: Grid Kaligrafi + Fluid Aurora Canvas + Watermark 汉通 */}
+    <div className="studio-workspace-bg relative min-h-[100dvh] overflow-hidden text-[var(--text-primary)]">
+      {/* Latar Living Full-Bleed: Fluid Aurora Canvas + Watermark 汉通 */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 h-full w-full overflow-hidden"
       >
-        <div className="hero-editorial-grid absolute inset-0 opacity-35 dark:opacity-25" />
-
         <FluidAuroraCanvas intensity="auth" />
 
         <div className="flex h-full w-full items-center justify-center">
@@ -292,7 +289,7 @@ export function AuthShell({
               onMouseEnter={handleMouseEnter}
               onMouseLeave={handleMouseLeave}
             >
-              <SpotlightCard variant="elevated" className="overflow-hidden p-6">
+              <div className="studio-sheet overflow-hidden p-6 lg:p-7">
                 <div className="min-h-[245px]">
                   <AnimatePresence mode="wait" initial={false}>
                     {/* SLIDE 1: Hanzi Mi Zi Ge & Etimologi (Interaktif) */}
@@ -307,13 +304,17 @@ export function AuthShell({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                            <PenTool className="h-3.5 w-3.5 text-[var(--accent)]" />
+                            <PenTool
+                              aria-hidden="true"
+                              style={{ color: "rgb(var(--mod-rgb))" }}
+                              className="h-3.5 w-3.5"
+                            />
                             <span>Hanzi Mi Zi Ge &amp; Etimologi</span>
                           </span>
                         </div>
 
-                        <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)]/60 px-3 py-2">
-                          <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] px-3.5 py-2.5">
+                          <span className="text-xs font-medium text-[var(--text-muted)]">
                             Klik karakter mirip:
                           </span>
                           <div className="flex items-center gap-1.5">
@@ -324,10 +325,10 @@ export function AuthShell({
                                   key={char}
                                   type="button"
                                   onClick={() => setSelectedHanzi(char)}
-                                  className={`font-hanzi-display h-8 w-8 rounded-xl border text-sm font-bold transition-colors ${
+                                  className={`font-hanzi-display h-8 w-8 rounded-xl text-sm font-bold transition-[background-color,border-color,color,box-shadow,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] ${
                                     active
-                                      ? "border-[var(--accent)] bg-[var(--accent)] text-white shadow-sm"
-                                      : "border-[var(--border-soft)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:border-[var(--accent)]"
+                                      ? "studio-cta-primary"
+                                      : "studio-glass-row text-[var(--text-primary)]"
                                   }`}
                                 >
                                   {char}
@@ -338,7 +339,7 @@ export function AuthShell({
                         </div>
 
                         <div className="flex items-center gap-5 pt-1">
-                          <div className="mizige-box flex h-24 w-24 shrink-0 items-center justify-center rounded-xl border border-[var(--border-strong)]">
+                          <div className="mizige-box flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl border border-[var(--border-strong)]">
                             <span className="font-hanzi-display text-5xl font-bold leading-none text-[var(--text-primary)]">
                               {selectedHanzi}
                             </span>
@@ -347,14 +348,20 @@ export function AuthShell({
                           <div className="min-w-0 flex-1 space-y-2">
                             <div className="flex flex-wrap items-baseline justify-between gap-2">
                               <div>
-                                <span className="font-mono-nums text-sm font-bold text-[var(--accent)]">
+                                <span
+                                  style={{ color: "rgb(var(--mod-rgb))" }}
+                                  className="font-mono-nums text-sm font-bold"
+                                >
                                   {activeHanziInfo.pinyin}
                                 </span>
                                 <span className="ml-2 text-xs font-semibold text-[var(--text-primary)]">
                                   {activeHanziInfo.meaning}
                                 </span>
                               </div>
-                              <span className="font-mono-nums text-xs font-semibold text-[var(--accent)]">
+                              <span
+                                style={{ color: "rgb(var(--mod-rgb))" }}
+                                className="font-mono-nums tabular-nums text-xs font-semibold"
+                              >
                                 {activeHanziInfo.strokes} goresan
                               </span>
                             </div>
@@ -371,7 +378,7 @@ export function AuthShell({
                               {activeHanziInfo.order.map((stroke) => (
                                 <span
                                   key={stroke}
-                                  className="font-mono-nums font-hanzi-body rounded-lg bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)]"
+                                  className="font-mono-nums font-hanzi-body rounded-lg border border-[var(--border-soft)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)]"
                                 >
                                   {stroke}
                                 </span>
@@ -382,7 +389,7 @@ export function AuthShell({
                       </motion.div>
                     )}
 
-                    {/* SLIDE 2: HSK 3.0 Zen Exam (Interaktif) */}
+                    {/* SLIDE 2: Latihan HSK (Interaktif) */}
                     {activeSlide === 1 && (
                       <motion.div
                         key="slide-hsk"
@@ -394,7 +401,11 @@ export function AuthShell({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                            <BookOpen className="h-3.5 w-3.5 text-[var(--accent)]" />
+                            <BookOpen
+                              aria-hidden="true"
+                              style={{ color: "rgb(var(--mod-rgb))" }}
+                              className="h-3.5 w-3.5"
+                            />
                             <span>Latihan HSK</span>
                           </span>
                         </div>
@@ -412,10 +423,10 @@ export function AuthShell({
                           <button
                             type="button"
                             onClick={() => setSelectedHskOption("correct")}
-                            className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                            className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] ${
                               selectedHskOption === "correct"
-                                ? "border-[var(--ok-border)] bg-[var(--ok-bg)] font-semibold text-[var(--ok-text)]"
-                                : "border-[var(--border-soft)] bg-[var(--bg-canvas)] font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
+                                ? "border border-[var(--ok-border)] bg-[var(--ok-bg)] font-semibold text-[var(--ok-text)]"
+                                : "studio-glass-row font-medium text-[var(--text-primary)]"
                             }`}
                           >
                             <span className="flex items-center gap-2">
@@ -432,10 +443,10 @@ export function AuthShell({
                           <button
                             type="button"
                             onClick={() => setSelectedHskOption("wrong")}
-                            className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                            className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] ${
                               selectedHskOption === "wrong"
-                                ? "border-[var(--danger-border)] bg-[var(--danger-bg)] font-semibold text-[var(--danger-text)]"
-                                : "border-[var(--border-soft)] bg-[var(--bg-canvas)] font-medium text-[var(--text-secondary)] hover:border-[var(--accent)]"
+                                ? "border border-[var(--danger-border)] bg-[var(--danger-bg)] font-semibold text-[var(--danger-text)]"
+                                : "studio-glass-row font-medium text-[var(--text-secondary)]"
                             }`}
                           >
                             <span className="flex items-center gap-2">
@@ -473,7 +484,7 @@ export function AuthShell({
                       </motion.div>
                     )}
 
-                    {/* SLIDE 3: Real-Life Decision AI (Interaktif) */}
+                    {/* SLIDE 3: Keputusan Harian (Interaktif) */}
                     {activeSlide === 2 && (
                       <motion.div
                         key="slide-decision"
@@ -485,8 +496,11 @@ export function AuthShell({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                            <ShieldCheck className="h-3.5 w-3.5 text-[var(--ok-text)]" />
-                            <span>Real-Life Decision AI</span>
+                            <ShieldCheck
+                              aria-hidden="true"
+                              className="h-3.5 w-3.5 text-[var(--ok-text)]"
+                            />
+                            <span>Keputusan Harian</span>
                           </span>
                         </div>
 
@@ -494,10 +508,10 @@ export function AuthShell({
                           <button
                             type="button"
                             onClick={() => setDecisionMode("meal")}
-                            className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                            className={`inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-[background-color,border-color,color,box-shadow,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] ${
                               decisionMode === "meal"
-                                ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                                : "border-[var(--border-soft)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--accent)]"
+                                ? "studio-cta-primary"
+                                : "studio-glass-row text-[var(--text-secondary)]"
                             }`}
                           >
                             <UtensilsCrossed className="h-3.5 w-3.5" />
@@ -507,10 +521,10 @@ export function AuthShell({
                           <button
                             type="button"
                             onClick={() => setDecisionMode("budget")}
-                            className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                            className={`inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-[background-color,border-color,color,box-shadow,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] ${
                               decisionMode === "budget"
-                                ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                                : "border-[var(--border-soft)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--accent)]"
+                                ? "studio-cta-primary"
+                                : "studio-glass-row text-[var(--text-secondary)]"
                             }`}
                           >
                             <ShoppingBag className="h-3.5 w-3.5" />
@@ -519,7 +533,7 @@ export function AuthShell({
                         </div>
 
                         {decisionMode === "meal" ? (
-                          <div className="space-y-2.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] p-4">
+                          <div className="studio-pastel-card space-y-2.5 p-4">
                             <div className="flex items-center justify-between gap-2">
                               <p className="font-hanzi-body text-sm font-bold text-[var(--text-primary)]">
                                 Ayam Kung Pao (宫保鸡丁)
@@ -535,18 +549,18 @@ export function AuthShell({
                             </p>
                           </div>
                         ) : (
-                          <div className="space-y-2.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] p-4">
+                          <div className="studio-pastel-card space-y-2.5 p-4">
                             <div className="flex items-center justify-between gap-2">
-                              <p className="font-mono-nums text-sm font-bold text-[var(--text-primary)]">
+                              <p className="font-mono-nums tabular-nums text-sm font-bold text-[var(--text-primary)]">
                                 Paket Bundling Rp138.000
                               </p>
-                              <span className="font-mono-nums whitespace-nowrap rounded-lg border border-[var(--ok-border)] bg-[var(--ok-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--ok-text)]">
-                                Trust 94/100
+                              <span className="font-mono-nums tabular-nums whitespace-nowrap rounded-lg border border-[var(--ok-border)] bg-[var(--ok-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--ok-text)]">
+                                Skor 94/100
                               </span>
                             </div>
                             <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
                               Terakit pas di bawah batas Rp150.000 (sisa
-                              Rp12.000) dengan audit kualitas produk dan
+                              Rp12.000) dengan pemeriksaan kualitas produk dan
                               keaslian diskon.
                             </p>
                           </div>
@@ -567,26 +581,39 @@ export function AuthShell({
                           key={slide.id}
                           type="button"
                           onClick={() => goToSlide(idx)}
-                          className="group text-left"
+                          className="group rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
                         >
                           <span
+                            style={
+                              isActive
+                                ? { color: "rgb(var(--mod-rgb))" }
+                                : undefined
+                            }
                             className={`block text-[11px] font-semibold transition-colors ${
                               isActive
-                                ? "text-[var(--accent)]"
+                                ? ""
                                 : "text-[var(--text-muted)] group-hover:text-[var(--text-primary)]"
                             }`}
                           >
                             {slide.label}
                           </span>
-                          <span className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-strong)]/60">
+                          <span className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-strong)]">
                             {isPassed ? (
-                              <span className="block h-full w-full rounded-full bg-[var(--accent)]/60" />
+                              <span
+                                style={{
+                                  backgroundColor: "rgb(var(--mod-rgb))",
+                                }}
+                                className="block h-full w-full rounded-full opacity-55"
+                              />
                             ) : isActive ? (
                               <span
                                 key={`fill-${activeSlide}`}
                                 ref={progressFillRef}
-                                style={{ transformOrigin: "left center" }}
-                                className="block h-full w-full rounded-full bg-[var(--accent)]"
+                                style={{
+                                  transformOrigin: "left center",
+                                  backgroundColor: "rgb(var(--mod-rgb))",
+                                }}
+                                className="block h-full w-full rounded-full"
                               />
                             ) : (
                               <span className="block h-full w-0 rounded-full" />
@@ -598,7 +625,7 @@ export function AuthShell({
                   </div>
 
                   <div className="flex items-center justify-between gap-3">
-                    <span className="font-mono-nums text-xs font-semibold text-[var(--text-secondary)]">
+                    <span className="font-mono-nums tabular-nums text-xs font-semibold text-[var(--text-secondary)]">
                       {activeSlide + 1} / {SLIDE_META.length}
                     </span>
 
@@ -607,7 +634,7 @@ export function AuthShell({
                         type="button"
                         onClick={() => goToSlide(activeSlide - 1)}
                         aria-label="Slide sebelumnya"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                        className="studio-glass-row inline-flex h-8 w-8 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none"
                       >
                         <ChevronLeft className="h-4 w-4" />
                       </button>
@@ -615,21 +642,21 @@ export function AuthShell({
                         type="button"
                         onClick={() => goToSlide(activeSlide + 1)}
                         aria-label="Slide berikutnya"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                        className="studio-glass-row inline-flex h-8 w-8 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none"
                       >
                         <ChevronRight className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
                 </div>
-              </SpotlightCard>
+              </div>
             </div>
           </motion.div>
 
           <div aria-hidden="true" className="hidden lg:block" />
         </aside>
 
-        {/* Kolom Kanan: Floating Form Stage (Full-Bleed Transparan tanpa Scrim) */}
+        {/* Kolom Kanan: Floating Form Stage (Gamified Clean Card) */}
         <main className="relative flex flex-col justify-between bg-transparent p-5 sm:p-8 lg:col-span-5 lg:p-10">
           <div className="flex items-center justify-between gap-3">
             <TransitionLink href="/" className="inline-flex items-center lg:hidden">
@@ -642,7 +669,7 @@ export function AuthShell({
               <ThemeToggle showLabel />
               <TransitionLink
                 href={mode === "login" ? "/register" : "/login"}
-                className="inline-flex h-9 items-center rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)]/90 px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                className="studio-glass-row inline-flex h-9 items-center rounded-xl px-3.5 text-xs font-semibold text-[var(--text-primary)] focus-visible:outline-none"
               >
                 {mode === "login" ? "Daftar" : "Masuk"}
               </TransitionLink>
@@ -655,12 +682,9 @@ export function AuthShell({
             transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             className="my-auto flex w-full justify-center py-6"
           >
-            <SpotlightCard
-              variant="surface"
-              className="w-full max-w-[440px] rounded-2xl !border-[#E6E4DD]/80 !bg-white/80 p-7 shadow-[0_12px_40px_-14px_rgba(24,24,27,0.12)] backdrop-blur-md dark:!border-[#28282E]/80 dark:!bg-[#17171A]/80 dark:shadow-[0_16px_48px_-14px_rgba(0,0,0,0.65)] sm:p-9"
-            >
+            <div className="studio-sheet w-full max-w-[440px] p-7 sm:p-9">
               <div>
-                <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
                   {heading}
                 </h1>
                 <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -669,7 +693,7 @@ export function AuthShell({
               </div>
 
               <div className="mt-6">{children}</div>
-            </SpotlightCard>
+            </div>
           </motion.div>
 
           <div className="flex items-center text-xs text-[var(--text-muted)] lg:hidden">

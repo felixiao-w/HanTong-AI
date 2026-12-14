@@ -45,8 +45,8 @@ export function StatefulActionButton({
 
   const variantClasses =
     variant === "secondary"
-      ? "border border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_1px_2px_rgba(0,0,0,0.04)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-canvas)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_4px_12px_-4px_rgba(0,0,0,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_1px_2px_rgba(0,0,0,0.28)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_4px_14px_-4px_rgba(0,0,0,0.45)]"
-      : "border border-black/10 bg-[#141413] text-[#FAF9F6] shadow-[0_1px_2px_rgba(0,0,0,0.08)] hover:border-[var(--accent)] hover:bg-[var(--accent)] hover:text-white hover:shadow-[0_6px_18px_-6px_rgba(194,59,43,0.42)] dark:border-white/15 dark:bg-[#FAF9F6] dark:text-[#141413] dark:shadow-[0_1px_3px_rgba(0,0,0,0.35)] dark:hover:border-[var(--accent)] dark:hover:bg-[var(--accent)] dark:hover:text-white dark:hover:shadow-[0_6px_20px_-6px_rgba(224,82,66,0.45)]";
+      ? "border border-[var(--border-soft)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_1px_2px_rgba(24,24,27,0.04)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-canvas)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_6px_16px_-8px_rgba(24,24,27,0.12)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_1px_2px_rgba(0,0,0,0.3)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_8px_18px_-8px_rgba(0,0,0,0.5)]"
+      : "studio-cta-primary";
 
   const sizeClasses =
     size === "sm"
@@ -60,9 +60,9 @@ export function StatefulActionButton({
     : "disabled:pointer-events-none disabled:opacity-45";
 
   const buttonClasses = [
-    "group relative inline-flex items-center justify-center overflow-hidden rounded-xl font-semibold whitespace-nowrap tabular-nums select-none",
+    "group relative inline-flex items-center justify-center overflow-hidden rounded-[14px] font-semibold whitespace-nowrap tabular-nums select-none",
     "transition-[background-color,border-color,color,opacity,box-shadow] duration-200",
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)]",
     variantClasses,
     sizeClasses,
     lockedClasses,
@@ -135,7 +135,7 @@ export function StatefulActionButton({
                 <Check
                   className={`h-4 w-4 shrink-0 ${
                     variant === "primary"
-                      ? "text-emerald-400 group-hover:text-emerald-200 dark:text-emerald-600 dark:group-hover:text-emerald-200"
+                      ? "text-emerald-400 dark:text-emerald-600"
                       : "text-emerald-600 dark:text-emerald-400"
                   }`}
                 />

@@ -1,7 +1,14 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ArrowRight, ChevronDown, History, Loader2, Trash2 } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  Clock,
+  History,
+  Loader2,
+  Trash2,
+} from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import {
   AlertTriangleIcon,
@@ -32,6 +39,33 @@ export function containsCjk(text: string): boolean {
 export function extractCjkOnly(text: string): string {
   const matches = (text || "").match(CJK_GLOBAL_PATTERN);
   return matches ? matches.join("") : "";
+}
+
+function formatRelativeTimeId(iso?: string): string {
+  if (!iso) {
+    return "";
+  }
+  const ms = new Date(iso).getTime();
+  if (Number.isNaN(ms)) {
+    return "";
+  }
+  const diffMs = Math.max(0, Date.now() - ms);
+  if (diffMs < 60_000) {
+    return "Baru saja";
+  }
+  if (diffMs < 3_600_000) {
+    return `${Math.floor(diffMs / 60_000)} mnt lalu`;
+  }
+  if (diffMs < 86_400_000) {
+    return `${Math.floor(diffMs / 3_600_000)} jam lalu`;
+  }
+  if (diffMs < 7 * 86_400_000) {
+    return `${Math.floor(diffMs / 86_400_000)} hari lalu`;
+  }
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+  }).format(new Date(ms));
 }
 
 interface PinyinToggleProps {
@@ -72,11 +106,11 @@ export function PinyinToggle({
             onChange(!checked);
           }
         }}
-        className={`inline-flex h-9 items-center gap-2 rounded-xl px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45 ${
+        className={`inline-flex h-11 items-center gap-2 rounded-full px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)] disabled:opacity-45 ${
           locked
             ? "cursor-not-allowed border border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-muted)]"
             : isActive
-            ? "studio-liquid-pill border-[var(--ok-border)] text-[var(--ok-text)]"
+            ? "studio-liquid-pill text-[var(--text-primary)]"
             : "studio-liquid-pill text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         }`}
       >
@@ -86,19 +120,28 @@ export function PinyinToggle({
         <span>Pinyin</span>
         <span
           aria-hidden="true"
-          className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full p-[2px] transition-colors duration-200 ${
+          style={
             isActive
-              ? "justify-end bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.45)] dark:bg-emerald-400 dark:shadow-[0_0_10px_rgba(52,211,153,0.4)]"
-              : "justify-start bg-[var(--border-strong)]"
+              ? {
+                  backgroundColor: "rgb(var(--mod-rgb))",
+                  boxShadow: "0 0 10px rgba(var(--mod-rgb), 0.35)",
+                }
+              : undefined
+          }
+          className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full p-[2px] transition-colors duration-200 ${
+            isActive ? "justify-end" : "justify-start bg-[var(--border-strong)]"
           }`}
         >
           <motion.span
             layout
             transition={PILL_SPRING}
-            className="h-3.5 w-3.5 rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.2)]"
+            className="h-3.5 w-3.5 rounded-full bg-[#FFFFFF] shadow-[0_1px_2px_rgba(0,0,0,0.2)]"
           />
         </span>
-        <span className="font-mono-nums text-xs font-semibold uppercase">
+        <span
+          style={isActive ? { color: "rgb(var(--mod-rgb))" } : undefined}
+          className="font-mono-nums text-xs font-semibold uppercase"
+        >
           {isActive ? "ON" : "OFF"}
         </span>
       </motion.button>
@@ -159,7 +202,7 @@ export function StudioErrorBanner({ message, onDismiss }: StudioErrorBannerProps
             <button
               type="button"
               onClick={onDismiss}
-              className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+              className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
               aria-label="Tutup peringatan"
             >
               <XIcon className="h-4 w-4" />
@@ -186,7 +229,7 @@ export function StudioErrorBanner({ message, onDismiss }: StudioErrorBannerProps
         <button
           type="button"
           onClick={onDismiss}
-          className="rounded-lg p-1.5 opacity-75 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+          className="rounded-lg p-1.5 opacity-75 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
           aria-label="Tutup error"
         >
           <XIcon className="h-4 w-4" />
@@ -234,16 +277,26 @@ export function StudioLoadingCard({
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={MODULE_TRANSITION}
-      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] px-5 py-4"
+      className="studio-sheet space-y-3.5 px-6 py-5"
     >
       <div className="flex items-center gap-3">
-        <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--accent)]" />
-        <div>
+        <span
+          aria-hidden="true"
+          style={{ backgroundColor: "rgb(var(--mod-rgb))" }}
+          className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full"
+        />
+        <div className="min-w-0">
           <p className="text-sm font-semibold text-[var(--text-primary)]">
             {title}
           </p>
           <p className="mt-0.5 text-xs text-[var(--text-muted)]">{subtitle}</p>
         </div>
+      </div>
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-soft)]">
+        <div
+          className="studio-shimmer h-full w-2/3 rounded-full"
+          style={{ backgroundColor: "rgba(var(--mod-rgb), 0.25)" }}
+        />
       </div>
     </motion.div>
   );
@@ -278,7 +331,7 @@ export function StudioSegmentedControl<T extends string>({
     <div
       role="group"
       aria-label={ariaLabel}
-      className={`studio-segmented ${className}`.trim()}
+      className={`studio-segmented rounded-2xl ${className}`.trim()}
     >
       {options.map((opt) => {
         const active = value === opt.value;
@@ -293,7 +346,7 @@ export function StudioSegmentedControl<T extends string>({
                 onChange(opt.value);
               }
             }}
-            className={`relative flex h-9 items-center justify-center rounded-[9px] px-3.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:opacity-45 ${
+            className={`relative flex h-10 items-center justify-center rounded-xl px-2.5 sm:px-3.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:pointer-events-none disabled:opacity-45 ${
               active
                 ? "text-[var(--text-primary)]"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -303,7 +356,7 @@ export function StudioSegmentedControl<T extends string>({
               <motion.div
                 layoutId={layoutId}
                 transition={PILL_SPRING}
-                className="studio-segmented-active pointer-events-none absolute inset-0 rounded-[9px]"
+                className="studio-segmented-active pointer-events-none absolute inset-0 rounded-xl"
               />
             )}
             <span className="relative z-10">{opt.label}</span>
@@ -347,9 +400,10 @@ export function StudioPresetStrip({
             <button
               type="button"
               onClick={item.onClick}
-              className={`rounded-sm underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${
+              style={isActive ? { color: "rgb(var(--mod-rgb))" } : undefined}
+              className={`rounded-sm underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] ${
                 isActive
-                  ? "font-semibold text-[var(--accent)]"
+                  ? "font-semibold"
                   : "font-medium text-[var(--text-secondary)]"
               }`}
             >
@@ -380,7 +434,7 @@ export function StudioEmptyState({
 }: StudioEmptyStateProps) {
   return (
     <div
-      className={`rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] p-10 text-center text-sm text-[var(--text-muted)] ${className}`.trim()}
+      className={`rounded-[22px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-10 text-center text-sm text-[var(--text-muted)] ${className}`.trim()}
     >
       {title && (
         <p className="mb-1.5 text-base font-semibold text-[var(--text-primary)]">
@@ -410,8 +464,9 @@ export function InspectHanziButton({
     <button
       type="button"
       onClick={onClick}
-      className={`studio-liquid-pill-inline group inline-flex shrink-0 items-center gap-1 font-medium text-[var(--accent)] hover:text-[var(--accent-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${
-        compact ? "h-8 rounded-lg px-2.5 text-xs" : "h-9 rounded-xl px-3 text-sm"
+      style={{ color: "rgb(var(--mod-rgb))" }}
+      className={`studio-liquid-pill-inline group inline-flex shrink-0 items-center gap-1.5 rounded-full font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] ${
+        compact ? "h-8 px-3 text-xs" : "h-9 px-3.5 text-sm"
       } ${className}`.trim()}
     >
       <span>{label}</span>
@@ -531,74 +586,84 @@ export function StudioHistoryBar<
   const visibleItems = expanded ? items : items.slice(0, 4);
 
   return (
-    <div
-      className={`rounded-xl border border-[var(--border-soft)] bg-[var(--bg-surface)] px-3.5 py-2.5 ${className}`.trim()}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className={className.trim() || undefined}>
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
-            <History aria-hidden="true" className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span>
-              Riwayat Terbaru (
-              <span className="font-mono-nums">{items.length}</span>)
+            <History
+              aria-hidden="true"
+              className="h-3.5 w-3.5"
+              style={{ color: "rgb(var(--mod-rgb))" }}
+            />
+            <span>Riwayat</span>
+            <span className="font-mono-nums rounded-full border border-[var(--border-soft)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+              {items.length}
             </span>
           </span>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {visibleItems.map((item) => {
-              const isBusy = activeId === item.id;
-              const isDeleting = deletingId === item.id;
-              return (
-                <div
-                  key={item.id}
-                  className="inline-flex max-w-[260px] items-center rounded-lg border border-[var(--border-soft)] bg-[var(--bg-subtle)] text-xs transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-canvas)]"
-                >
-                  <button
-                    type="button"
-                    disabled={Boolean(activeId) || isDeleting}
-                    onClick={() => void handleSelect(item.id)}
-                    title={item.title}
-                    className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-l-lg px-2.5 font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:opacity-50"
+          {!expanded && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {visibleItems.map((item) => {
+                const isBusy = activeId === item.id;
+                const isDeleting = deletingId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className="studio-glass-row group inline-flex max-w-[260px] items-center gap-0.5 rounded-full py-1 pl-3.5 pr-1.5 text-xs"
                   >
-                    {isBusy && (
-                      <Loader2
-                        aria-hidden="true"
-                        className="h-3 w-3 shrink-0 animate-spin text-[var(--accent)]"
-                      />
-                    )}
-                    <span className="truncate">{item.title}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isDeleting || isBusy}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleDelete(item.id);
-                    }}
-                    title="Hapus riwayat ini"
-                    aria-label={`Hapus riwayat ${item.title}`}
-                    className="inline-flex h-7 w-6 shrink-0 items-center justify-center rounded-r-lg border-l border-[var(--border-soft)] text-[var(--text-muted)] transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:pointer-events-none disabled:opacity-45"
-                  >
-                    {isDeleting ? (
-                      <Loader2
-                        aria-hidden="true"
-                        className="h-3 w-3 animate-spin"
-                      />
-                    ) : (
-                      <Trash2 aria-hidden="true" className="h-3 w-3" />
-                    )}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                    <button
+                      type="button"
+                      disabled={Boolean(activeId) || isDeleting}
+                      onClick={() => void handleSelect(item.id)}
+                      title={item.title}
+                      className="inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full pr-1 font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      {isBusy ? (
+                        <Loader2
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 animate-spin"
+                          style={{ color: "rgb(var(--mod-rgb))" }}
+                        />
+                      ) : (
+                        <Clock
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 text-[var(--text-muted)]"
+                        />
+                      )}
+                      <span className="truncate">{item.title}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDeleting || isBusy}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDelete(item.id);
+                      }}
+                      title="Hapus riwayat ini"
+                      aria-label={`Hapus riwayat ${item.title}`}
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] opacity-65 transition-[opacity,background-color,color] duration-150 hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] group-hover:opacity-100 group-focus-within:opacity-100 disabled:pointer-events-none disabled:opacity-45 sm:opacity-0"
+                    >
+                      {isDeleting ? (
+                        <Loader2
+                          aria-hidden="true"
+                          className="h-3 w-3 animate-spin"
+                        />
+                      ) : (
+                        <Trash2 aria-hidden="true" className="h-3 w-3" />
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {hasOverflow && (
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-[var(--border-soft)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
           >
             <span>{expanded ? "Ringkas" : "Semua"}</span>
             <ChevronDown
@@ -610,6 +675,74 @@ export function StudioHistoryBar<
           </button>
         )}
       </div>
+
+      {expanded && (
+        <div className="mt-2.5 space-y-1.5">
+          {visibleItems.map((item) => {
+            const isBusy = activeId === item.id;
+            const isDeleting = deletingId === item.id;
+            const relTime = formatRelativeTimeId(
+              item.updated_at || item.created_at
+            );
+            return (
+              <div
+                key={item.id}
+                className="studio-glass-row group flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
+              >
+                <button
+                  type="button"
+                  disabled={Boolean(activeId) || isDeleting}
+                  onClick={() => void handleSelect(item.id)}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:pointer-events-none disabled:opacity-50"
+                >
+                  {isBusy ? (
+                    <Loader2
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0 animate-spin"
+                      style={{ color: "rgb(var(--mod-rgb))" }}
+                    />
+                  ) : (
+                    <Clock
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
+                    />
+                  )}
+                  <span className="truncate font-medium text-[var(--text-primary)]">
+                    {item.title}
+                  </span>
+                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  {relTime && (
+                    <span className="font-mono-nums text-xs text-[var(--text-muted)]">
+                      {relTime}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isDeleting || isBusy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDelete(item.id);
+                    }}
+                    title="Hapus riwayat ini"
+                    aria-label={`Hapus riwayat ${item.title}`}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] opacity-70 transition-[opacity,background-color,color] duration-150 hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] group-hover:opacity-100 group-focus-within:opacity-100 disabled:pointer-events-none disabled:opacity-45 sm:opacity-0"
+                  >
+                    {isDeleting ? (
+                      <Loader2
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 animate-spin"
+                      />
+                    ) : (
+                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {errorMsg && (
         <p className="mt-1.5 text-xs text-[var(--danger-text)]">{errorMsg}</p>
