@@ -12,6 +12,7 @@ from backend.agents.hanzi_stroke import run as run_hanzi_stroke
 from backend.agents.hsk_quiz import run as run_hsk_quiz
 from backend.agents.sentence_translator import run as run_sentence_translator
 from backend.agents.shopping_assistant import run as run_shopping_assistant
+from backend.core.guardrail import check_domain_scope
 from backend.core.llm_gateway import (
     LLMConfigurationError,
     LLMRateLimitError,
@@ -164,6 +165,17 @@ def supervisor_node(state: GraphState) -> Dict[str, Any]:
     message = state.get("message", "")
     history = state.get("history", []) or []
 
+    is_allowed, rejection_message = check_domain_scope(message)
+    if not is_allowed:
+        return {
+            "route": [],
+            "routing_mode": "python_rule",
+            "agents_used": [],
+            "results": {},
+            "data_references": [],
+            "response": rejection_message,
+        }
+
     matched_hints = find_matching_agents_by_rules(message)
     if len(matched_hints) == 1:
         route = [matched_hints[0]]
@@ -251,6 +263,9 @@ def finish_node(state: GraphState) -> Dict[str, Any]:
     results = state.get("results", {}) or {}
 
     if not agents_used:
+        existing_response = str(state.get("response", "")).strip()
+        if existing_response:
+            return {"response": existing_response}
         return {
             "response": (
                 "Halo! Saya asisten **HanTong AI** (Smart Multi-Agent Mandarin Assistant). Silakan tanyakan seputar "

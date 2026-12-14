@@ -6,7 +6,7 @@ from typing import Any, Dict
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.api import auth_router, session_router
+from backend.api import auth_router, session_router, studio_router
 from backend.core.auth import get_current_user
 from backend.core.config import (
     CORS_ORIGINS,
@@ -25,6 +25,7 @@ from backend.core.llm_gateway import (
 from backend.core.schemas import ChatRequest, ChatResponse, VALID_AGENTS
 from backend.core.user_db import (
     check_user_db_connection,
+    cleanup_expired_refresh_tokens,
     get_recent_history_for_graph,
     get_user_session,
     init_user_db,
@@ -37,6 +38,7 @@ async def lifespan(_app: FastAPI):
     """Inisialisasi otomatis SQLite (mandarin.db & app_users.db) saat FastAPI startup."""
     init_db()
     init_user_db()
+    cleanup_expired_refresh_tokens()
     yield
 
 
@@ -54,7 +56,6 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|\[::1\]|192\.168\.\d+\.\d+)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -62,6 +63,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(session_router)
+app.include_router(studio_router)
 
 
 @app.get("/api/v1/health", tags=["System"])
