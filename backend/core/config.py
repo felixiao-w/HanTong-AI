@@ -46,8 +46,14 @@ USER_DB_PATH: Path = (
     _user_db_path_obj if _user_db_path_obj.is_absolute() else (BASE_DIR / _user_db_path_obj)
 )
 
+ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development").strip().lower() or "development"
+
 _raw_jwt_secret = os.getenv("JWT_SECRET_KEY", "").strip()
 if _raw_jwt_secret in _JWT_PLACEHOLDER_SECRETS or len(_raw_jwt_secret) < 16:
+    if ENVIRONMENT == "production":
+        raise RuntimeError(
+            "JWT_SECRET_KEY wajib dikonfigurasi dengan secret acak kuat (>= 16 karakter) saat ENVIRONMENT=production."
+        )
     JWT_SECRET_KEY: str = secrets.token_urlsafe(48)
     JWT_SECRET_IS_EPHEMERAL: bool = True
     _logger.warning(
@@ -63,8 +69,42 @@ try:
 except ValueError:
     JWT_EXPIRE_HOURS = 24
 
+try:
+    JWT_ACCESS_EXPIRE_MINUTES: int = max(
+        1, int(os.getenv("JWT_ACCESS_EXPIRE_MINUTES", "30").strip() or "30")
+    )
+except ValueError:
+    JWT_ACCESS_EXPIRE_MINUTES = 30
+
+try:
+    JWT_REFRESH_EXPIRE_DAYS: int = max(
+        1, int(os.getenv("JWT_REFRESH_EXPIRE_DAYS", "7").strip() or "7")
+    )
+except ValueError:
+    JWT_REFRESH_EXPIRE_DAYS = 7
+
+_raw_cookie_secure = os.getenv("COOKIE_SECURE", "").strip().lower()
+if _raw_cookie_secure in {"1", "true", "yes", "on"}:
+    COOKIE_SECURE: bool = True
+elif _raw_cookie_secure in {"0", "false", "no", "off"}:
+    COOKIE_SECURE = False
+else:
+    COOKIE_SECURE = ENVIRONMENT == "production"
+
+_raw_cookie_samesite = os.getenv("COOKIE_SAMESITE", "lax").strip().lower()
+COOKIE_SAMESITE: str = (
+    _raw_cookie_samesite if _raw_cookie_samesite in {"lax", "strict", "none"} else "lax"
+)
+
+ACCESS_COOKIE_NAME: str = "hantong_access_token"
+REFRESH_COOKIE_NAME: str = "hantong_refresh_token"
+
 _raw_cors = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
-CORS_ORIGINS: List[str] = [origin.strip() for origin in _raw_cors.split(",") if origin.strip()]
+CORS_ORIGINS: List[str] = [
+    origin.strip()
+    for origin in _raw_cors.split(",")
+    if origin.strip() and origin.strip() != "*"
+]
 if not CORS_ORIGINS:
     CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 

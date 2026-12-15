@@ -103,6 +103,34 @@ class HanTongAuthAndLogsTests(unittest.TestCase):
         self.assertEqual(res.status_code, 201, res.text)
         return res.json()
 
+    def _assert_auth_cookie_headers(self, response) -> None:
+        """Memastikan HttpOnly, SameSite=lax, Path=/ untuk access & Path=/api/v1/auth untuk refresh."""
+        set_cookies = response.headers.get_list("set-cookie")
+        access_header = next(
+            (c for c in set_cookies if c.startswith(f"{config.ACCESS_COOKIE_NAME}=")),
+            "",
+        )
+        refresh_header = next(
+            (c for c in set_cookies if c.startswith(f"{config.REFRESH_COOKIE_NAME}=")),
+            "",
+        )
+        self.assertTrue(access_header, f"Access cookie hilang: {set_cookies}")
+        self.assertTrue(refresh_header, f"Refresh cookie hilang: {set_cookies}")
+
+        def _attrs(header_val: str) -> set[str]:
+            return {part.strip().lower() for part in header_val.split(";")[1:] if part.strip()}
+
+        access_attrs = _attrs(access_header)
+        refresh_attrs = _attrs(refresh_header)
+        self.assertIn("httponly", access_attrs)
+        self.assertIn("samesite=lax", access_attrs)
+        self.assertIn("path=/", access_attrs)
+        self.assertNotIn("path=/api/v1/auth", access_attrs)
+
+        self.assertIn("httponly", refresh_attrs)
+        self.assertIn("samesite=lax", refresh_attrs)
+        self.assertIn("path=/api/v1/auth", refresh_attrs)
+
     def test_1_register_password_hash_and_duplicate_email(self):
         """Test 1: Register sukses 201, PBKDF2 hash di SQLite, duplikat case-insensitive 409, pw pendek 422."""
         with TestClient(app) as client:
@@ -111,6 +139,7 @@ class HanTongAuthAndLogsTests(unittest.TestCase):
                 json={"name": "Budi Santoso", "email": "Test@Mail.com", "password": "Password123!"},
             )
             self.assertEqual(reg.status_code, 201)
+            self._assert_auth_cookie_headers(reg)
             body = reg.json()
             self.assertIn("access_token", body)
             self.assertEqual(body["token_type"], "bearer")
@@ -488,6 +517,129 @@ class HanTongAuthAndLogsTests(unittest.TestCase):
             )
             self.assertEqual(me_res.status_code, 200)
             self.assertEqual(me_res.json()["email"], "demo@hantong.ai")
+
+    def test_11_httponly_cookie_login_and_auth_without_bearer(self):
+        """Test 11: Login menyetel HttpOnly SameSite=lax cookies & /auth/me berhasil 200 tanpa header Bearer."""
+        with TestClient(app) as client:
+            self._register_user(client, "Cookie User", "cookie@hantong.ai", "Password123!")
+
+            with TestClient(app) as browser_client:
+                login_res = browser_client.post(
+                    "/api/v1/auth/login",
+                    json={"email": "cookie@hantong.ai", "password": "Password123!"},
+                )
+                self.assertEqual(login_res.status_code, 200, login_res.text)
+                self._assert_auth_cookie_headers(login_res)
+
+                raw_refresh = browser_client.cookies.get(config.REFRESH_COOKIE_NAME)
+                self.assertTrue(raw_refresh)
+
+                # Pastikan database hanya menyimpan SHA-256 hash, bukan raw token
+                conn = sqlite3.connect(str(self.test_user_db_path))
+                try:
+                    row = conn.execute(
+                        "SELECT token_hash FROM refresh_tokens LIMIT 1"
+                    ).fetchone()
+                    self.assertIsNotNone(row)
+                    self.assertNotEqual(row[0], raw_refresh)
+                    self.assertEqual(len(row[0]), 64)
+                finally:
+                    conn.close()
+
+                # Akses /auth/me hanya memakai cookie tanpa Authorization header
+                me_res = browser_client.get("/api/v1/auth/me")
+                self.assertEqual(me_res.status_code, 200, me_res.text)
+                self.assertEqual(me_res.json()["email"], "cookie@hantong.ai")
+
+    def test_12_refresh_token_rotation(self):
+        """Test 12: POST /auth/refresh merotasi refresh token & menerbitkan access cookie baru yang valid."""
+        with TestClient(app) as client:
+            reg = self._register_user(client, "Rotator", "rotate@hantong.ai")
+            old_refresh = client.cookies.get(config.REFRESH_COOKIE_NAME)
+            old_access = client.cookies.get(config.ACCESS_COOKIE_NAME)
+            self.assertTrue(old_refresh)
+            self.assertTrue(old_access)
+
+            refresh_res = client.post("/api/v1/auth/refresh")
+            self.assertEqual(refresh_res.status_code, 200, refresh_res.text)
+            self._assert_auth_cookie_headers(refresh_res)
+
+            body = refresh_res.json()
+            self.assertIn("access_token", body)
+            self.assertNotEqual(body["access_token"], reg["access_token"])
+
+            new_refresh = client.cookies.get(config.REFRESH_COOKIE_NAME)
+            self.assertTrue(new_refresh)
+            self.assertNotEqual(new_refresh, old_refresh)
+
+            me_res = client.get("/api/v1/auth/me")
+            self.assertEqual(me_res.status_code, 200)
+            self.assertEqual(me_res.json()["email"], "rotate@hantong.ai")
+
+    def test_13_refresh_reuse_attack_revokes_entire_family(self):
+        """Test 13: Pemakaian ulang refresh token lama (reuse attack) memblokir seluruh family_id."""
+        with TestClient(app) as legit_client:
+            self._register_user(legit_client, "FamilyGuard", "family@hantong.ai")
+            r1 = legit_client.cookies.get(config.REFRESH_COOKIE_NAME)
+            self.assertTrue(r1)
+
+            rot = legit_client.post("/api/v1/auth/refresh")
+            self.assertEqual(rot.status_code, 200, rot.text)
+            r2 = legit_client.cookies.get(config.REFRESH_COOKIE_NAME)
+            self.assertTrue(r2)
+            self.assertNotEqual(r1, r2)
+
+            # Simulasi pencuri mencoba memakai ulang r1 yang sudah pernah dirotasi
+            with TestClient(app) as attacker_client:
+                attacker_client.cookies.set(
+                    config.REFRESH_COOKIE_NAME,
+                    r1,
+                    path="/api/v1/auth",
+                )
+                replay_res = attacker_client.post("/api/v1/auth/refresh")
+                self.assertEqual(replay_res.status_code, 401, replay_res.text)
+                self.assertIn("dicabut", replay_res.json()["detail"].lower())
+                cleared_headers = " ".join(replay_res.headers.get_list("set-cookie")).lower()
+                self.assertIn(config.REFRESH_COOKIE_NAME, cleared_headers)
+
+            # Token terbaru milik user sah (r2) dalam family yang sama ikut tercabut
+            legit_after = legit_client.post("/api/v1/auth/refresh")
+            self.assertEqual(legit_after.status_code, 401, legit_after.text)
+
+    def test_14_logout_clears_cookies_and_revokes_access_and_refresh(self):
+        """Test 14: /auth/logout menghapus HttpOnly cookies serta mencabut access & refresh token."""
+        with TestClient(app) as client:
+            reg = self._register_user(client, "LogoutUser", "logout@hantong.ai")
+            access_tok = reg["access_token"]
+            refresh_tok = client.cookies.get(config.REFRESH_COOKIE_NAME)
+            self.assertTrue(refresh_tok)
+
+            logout_res = client.post("/api/v1/auth/logout")
+            self.assertEqual(logout_res.status_code, 200, logout_res.text)
+
+            set_cookies_lower = " ".join(logout_res.headers.get_list("set-cookie")).lower()
+            self.assertIn(config.ACCESS_COOKIE_NAME, set_cookies_lower)
+            self.assertIn(config.REFRESH_COOKIE_NAME, set_cookies_lower)
+            self.assertIn("max-age=0", set_cookies_lower)
+
+            # Cookie session dan Bearer access token lama sama-sama ditolak 401
+            self.assertEqual(client.get("/api/v1/auth/me").status_code, 401)
+            self.assertEqual(
+                client.get(
+                    "/api/v1/auth/me",
+                    headers={"Authorization": f"Bearer {access_tok}"},
+                ).status_code,
+                401,
+            )
+
+            # Refresh token lama yang disimpan pencuri sebelum logout juga ditolak 401
+            with TestClient(app) as replay_client:
+                replay_client.cookies.set(
+                    config.REFRESH_COOKIE_NAME,
+                    refresh_tok,
+                    path="/api/v1/auth",
+                )
+                self.assertEqual(replay_client.post("/api/v1/auth/refresh").status_code, 401)
 
 
 if __name__ == "__main__":

@@ -9,10 +9,10 @@ import time
 import uuid
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
-from typing import Any, Deque, Dict, Optional, Tuple
+from typing import Any, Deque, Dict, Literal, Optional, Tuple
 
 import jwt
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from backend.core import config
@@ -77,16 +77,17 @@ def verify_password(password: str, stored_hash: str) -> bool:
 # ---------------------------------------------------------------------------
 
 def create_access_token(user_id: str) -> Tuple[str, int, str, str]:
-    """Membuat JWT access token dan mengembalikan (token, expires_in_seconds, jti, expires_at_iso)."""
+    """Membuat JWT access token pendek dan mengembalikan (token, expires_in_seconds, jti, expires_at_iso)."""
     now_dt = datetime.now(timezone.utc)
-    expire_hours = max(1, int(config.JWT_EXPIRE_HOURS))
-    expires_in_seconds = expire_hours * 3600
+    expire_minutes = max(1, int(config.JWT_ACCESS_EXPIRE_MINUTES))
+    expires_in_seconds = expire_minutes * 60
     exp_dt = now_dt + timedelta(seconds=expires_in_seconds)
     jti = str(uuid.uuid4())
 
     payload: Dict[str, Any] = {
         "sub": user_id,
         "jti": jti,
+        "type": "access",
         "iat": int(now_dt.timestamp()),
         "exp": int(exp_dt.timestamp()),
     }
@@ -106,6 +107,13 @@ def decode_access_token(token: str) -> Dict[str, Any]:
             algorithms=[_JWT_ALGORITHM],
             options={"require": ["sub", "jti", "exp", "iat"]},
         )
+        token_type = payload.get("type")
+        if token_type is not None and token_type != "access":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Jenis token autentikasi tidak valid.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         return dict(payload)
     except jwt.PyJWTError as exc:
         raise HTTPException(
@@ -115,22 +123,120 @@ def decode_access_token(token: str) -> Dict[str, Any]:
         ) from exc
 
 
+def decode_access_token_allow_expired(token: str) -> Optional[Dict[str, Any]]:
+    """Mendekode JWT untuk proses logout aman walau access token baru kedaluwarsa (tetap cek signature)."""
+    if not token:
+        return None
+    try:
+        payload = jwt.decode(
+            token,
+            config.JWT_SECRET_KEY,
+            algorithms=[_JWT_ALGORITHM],
+            options={"verify_exp": False, "require": ["sub", "jti", "exp"]},
+        )
+        token_type = payload.get("type")
+        if token_type is not None and token_type != "access":
+            return None
+        return dict(payload)
+    except jwt.PyJWTError:
+        return None
+
+
+def hash_refresh_token(raw_token: str) -> str:
+    """Menghasilkan hash SHA-256 hex untuk menyimpan refresh token secara aman di database."""
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def generate_refresh_token() -> Tuple[str, str, str]:
+    """Membuat opaque refresh token aman dan mengembalikan (raw_token, token_hash, expires_at_iso)."""
+    raw_token = secrets.token_urlsafe(48)
+    token_hash = hash_refresh_token(raw_token)
+    expire_days = max(1, int(config.JWT_REFRESH_EXPIRE_DAYS))
+    exp_dt = datetime.now(timezone.utc) + timedelta(days=expire_days)
+    return raw_token, token_hash, exp_dt.isoformat(timespec="microseconds")
+
+
+def _cookie_samesite() -> Literal["lax", "strict", "none"]:
+    raw = str(getattr(config, "COOKIE_SAMESITE", "lax")).strip().lower()
+    if raw == "strict":
+        return "strict"
+    if raw == "none":
+        return "none"
+    return "lax"
+
+
+def set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
+    """Menetapkan HttpOnly cookies untuk access token (30m) & refresh token (7d)."""
+    access_max_age = max(1, int(config.JWT_ACCESS_EXPIRE_MINUTES)) * 60
+    refresh_max_age = max(1, int(config.JWT_REFRESH_EXPIRE_DAYS)) * 86400
+    samesite = _cookie_samesite()
+
+    response.set_cookie(
+        key=config.ACCESS_COOKIE_NAME,
+        value=access_token,
+        httponly=True,
+        secure=bool(config.COOKIE_SECURE),
+        samesite=samesite,
+        path="/",
+        max_age=access_max_age,
+    )
+    response.set_cookie(
+        key=config.REFRESH_COOKIE_NAME,
+        value=refresh_token,
+        httponly=True,
+        secure=bool(config.COOKIE_SECURE),
+        samesite=samesite,
+        path="/api/v1/auth",
+        max_age=refresh_max_age,
+    )
+
+
+def clear_auth_cookies(response: Response) -> None:
+    """Menghapus kedua cookie autentikasi dengan path & atribut yang identik."""
+    samesite = _cookie_samesite()
+    response.delete_cookie(
+        key=config.ACCESS_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        secure=bool(config.COOKIE_SECURE),
+        samesite=samesite,
+    )
+    response.delete_cookie(
+        key=config.REFRESH_COOKIE_NAME,
+        path="/api/v1/auth",
+        httponly=True,
+        secure=bool(config.COOKIE_SECURE),
+        samesite=samesite,
+    )
+
+
 # ---------------------------------------------------------------------------
 # FastAPI Dependencies
 # ---------------------------------------------------------------------------
 
 def get_current_token_payload(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
 ) -> Dict[str, Any]:
-    """Mengambil & memverifikasi Bearer token termasuk status revocation."""
-    if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+    """Mengambil & memverifikasi JWT dari header Bearer (prioritas 1) atau HttpOnly cookie."""
+    raw_token = ""
+    if (
+        credentials is not None
+        and credentials.scheme.lower() == "bearer"
+        and credentials.credentials
+    ):
+        raw_token = credentials.credentials.strip()
+    else:
+        raw_token = (request.cookies.get(config.ACCESS_COOKIE_NAME) or "").strip()
+
+    if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Autentikasi diperlukan. Sertakan header Authorization: Bearer <token>.",
+            detail="Autentikasi diperlukan. Silakan masuk terlebih dahulu.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    payload = decode_access_token(credentials.credentials)
+    payload = decode_access_token(raw_token)
     jti = str(payload.get("jti", "")).strip()
     if not jti or is_token_revoked(jti):
         raise HTTPException(
@@ -201,11 +307,28 @@ class AuthRateLimiter:
 
 
 auth_rate_limiter = AuthRateLimiter(max_requests=15, window_seconds=60)
+refresh_rate_limiter = AuthRateLimiter(max_requests=30, window_seconds=60)
 
 
 def reset_auth_rate_limiter() -> None:
-    """Mereset singleton auth_rate_limiter untuk pengujian."""
+    """Mereset singleton auth_rate_limiter & refresh_rate_limiter untuk pengujian."""
     auth_rate_limiter.reset()
+    refresh_rate_limiter.reset()
+
+
+def enforce_refresh_rate_limit(request: Request) -> None:
+    """Rate limiter ringan untuk endpoint /auth/refresh agar rotasi aman dari abuse."""
+    client_ip = _extract_client_ip(request)
+    allowed, retry_after = refresh_rate_limiter.check_and_consume(client_ip)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                "Terlalu banyak permintaan pembaruan sesi dari IP ini. "
+                f"Silakan coba lagi dalam {retry_after} detik."
+            ),
+            headers={"Retry-After": str(retry_after)},
+        )
 
 
 def _extract_client_ip(request: Request) -> str:
