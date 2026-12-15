@@ -24,6 +24,7 @@ def run(
             table_name="dramas",
             query=relay_query,
             selected_columns=SELECTED_COLUMNS,
+            filters={"status": "released"},
             limit=5,
         )
         return [{**r, "_agent": AGENT_NAME, "_table": "dramas"} for r in rows]
