@@ -648,7 +648,7 @@ export function StudioAssistantDrawer({
                               key={starter.label}
                               type="button"
                               onClick={() => void submitPrompt(starter.prompt)}
-                              className="studio-glass-row group flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm focus-visible:outline-none"
+                              className="studio-interactive-card group flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left text-sm focus-visible:outline-none"
                             >
                               <div className="min-w-0 flex-1">
                                 <p className="font-semibold text-[var(--text-primary)]">
@@ -761,7 +761,7 @@ export function StudioAssistantDrawer({
                       void submitPrompt(input);
                     }}
                   >
-                    <div className="flex items-end gap-2 rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-1.5 transition-[border-color,box-shadow,background-color] duration-150 focus-within:border-[rgba(var(--mod-rgb),0.55)] focus-within:bg-[var(--bg-canvas)] focus-within:shadow-[0_0_0_3px_rgba(var(--mod-rgb),0.12)]">
+                    <div className="studio-interactive-card flex items-end gap-2 rounded-2xl p-1.5">
                       <textarea
                         ref={textareaRef}
                         rows={2}
