@@ -10,9 +10,14 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, Field, ValidationError
 
-from backend.agents.hanzi_stroke.tools import extract_unique_cjk_chars, query_hanzi_records
+from backend.agents.hanzi_stroke.tools import (
+    extract_unique_cjk_chars,
+    query_hanzi_records,
+    split_stroke_steps as _split_stroke_steps,
+)
 from backend.agents.hsk_quiz.tools import normalize_hsk_level
 from backend.core import user_db
+from backend.core.domain_utils import load_table_rows, to_pinyin
 from backend.core.agent_security import (
     ALLOWED_MODULES,
     AllowedModule,
@@ -291,7 +296,9 @@ _RE_HANZI = re.compile(
 _RE_SENTENCE = re.compile(
     r"\b(?:terjemah\w*|translate|artikan|kalimat|tata\s+bahasa|grammar|"
     r"pesan\s+sopan|kalimat\s+sopan|dosen|atasan|lawan\s+bicara|"
-    r"cara\s+(?:pesan|memesan)\w*|kalimat\s+untuk\s+memesan|gimana\s+(?:cara\s+)?pesan\w*)\b",
+    r"cara\s+(?:pesan|memesan|tawar|menawar|menanyakan|tanya|bilang|mengatakan)\w*|"
+    r"kalimat\s+untuk\s+memesan|gimana\s+(?:cara\s+)?pesan\w*|"
+    r"frasa\s+mandarin|bahasa\s+mandarinnya)\b",
     re.IGNORECASE,
 )
 _RE_ORDERING_INTENT = re.compile(
@@ -439,14 +446,23 @@ def _lookup_dish_by_cjk(cjk_phrases: List[str]) -> Optional[Tuple[str, str]]:
     if not cjk_phrases:
         return None
     try:
-        from backend.api.studio import _load_table_with_schema, _normalize_culinary_row
+        from backend.api.studio import _normalize_culinary_row
 
-        actual_cols, raw_rows, _ = _load_table_with_schema("culinary", limit=1000)
+        raw_rows, available_cols = load_table_rows("culinary", limit=5000)
+        actual_cols = sorted(available_cols)
+        phrase_set = {p.strip() for p in cjk_phrases if p and p.strip()}
+        zh_keys = [
+            col
+            for col in actual_cols
+            if col.lower() in {"dish_name_zh", "dish_zh", "chinese_name", "name_zh", "hanzi"}
+        ]
         for r in raw_rows:
-            norm = _normalize_culinary_row(r, actual_cols)
+            if zh_keys and not any(str(r.get(k) or "").strip() in phrase_set for k in zh_keys):
+                continue
+            norm = _normalize_culinary_row(r, actual_cols, compute_pinyin=False)
             dish_zh = str(norm.get("dish_zh") or "").strip()
             dish_id = str(norm.get("dish_id") or "").strip()
-            if dish_zh and dish_id and dish_zh in cjk_phrases:
+            if dish_zh and dish_id and dish_zh in phrase_set:
                 return dish_id, dish_zh
     except Exception:
         return None
@@ -715,7 +731,7 @@ def _make_char_question(
     if not stroke_count and record:
         stroke_summary = str(record.get("stroke_order_summary") or record.get("stroke_order") or "")
         if stroke_summary:
-            stroke_count = len([p for p in re.split(r"\s*(?:→|->)\s*", stroke_summary) if p.strip()])
+            stroke_count = len(_split_stroke_steps(stroke_summary))
 
     char_label = f"{ch} ({pinyin_val})" if show_pinyin and pinyin_val else ch
 
@@ -833,8 +849,9 @@ def _run_contextual_hsk_chain(
         if "not_spicy" not in restrictions or session_ctx.last_taste != "pedas":
             taste = session_ctx.last_taste
 
-    actual_cols, raw_rows, _ = _load_table_with_schema("culinary", limit=1000)
-    normalized = [_normalize_culinary_row(r, actual_cols) for r in raw_rows]
+    raw_rows, available_cols = load_table_rows("culinary", limit=5000)
+    actual_cols = sorted(available_cols)
+    normalized = [_normalize_culinary_row(r, actual_cols, compute_pinyin=False) for r in raw_rows]
     safe_pool = [item for item in normalized if _passes_hard_culinary_restrictions(item, restrictions)]
 
     if taste != "any":
@@ -866,7 +883,7 @@ def _run_contextual_hsk_chain(
         if focused_dish:
             hz = str(focused_dish.get("dish_zh") or "").strip()
             name_id = str(focused_dish.get("dish_id") or "").strip()
-            pinyin_val = str(focused_dish.get("pinyin") or "").strip()
+            pinyin_val = str(focused_dish.get("pinyin") or "").strip() or to_pinyin(hz)
             if hz and name_id:
                 used_dish_hanzi.add(hz)
                 prompt = (
@@ -935,7 +952,7 @@ def _run_contextual_hsk_chain(
         if not hz or not name_id or hz in used_dish_hanzi:
             continue
         used_dish_hanzi.add(hz)
-        pinyin_val = str(dish.get("pinyin") or "").strip()
+        pinyin_val = str(dish.get("pinyin") or "").strip() or to_pinyin(hz)
         prompt = (
             f"Apa nama hidangan untuk {hz} ({pinyin_val})?"
             if effective_pinyin and pinyin_val
@@ -1150,6 +1167,181 @@ def _run_hanzi_chain(
     return reply, handoff
 
 
+_SHOPPING_EXTRACTION_CATEGORIES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    ("Electronics", ("elektronik", "electronics", "gadget", "komputer", "audio")),
+    ("Fashion", ("fashion", "fesyen", "pakaian")),
+    ("Home", ("rumah tangga", "peralatan rumah", "dapur")),
+    ("Beauty", ("kecantikan", "beauty", "skincare", "kosmetik", "makeup")),
+    ("Sports", ("olahraga", "sports", "fitness")),
+    ("Stationery", ("alat tulis", "stationery")),
+    ("Toys", ("mainan", "toys", "hobi")),
+    ("Pet Supplies", ("hewan peliharaan", "pet supplies", "kucing", "anjing")),
+    ("Automotive", ("otomotif", "automotive", "aksesori mobil", "mobil")),
+)
+
+_SHOPPING_EXTRACTION_KEYWORDS: Tuple[str, ...] = (
+    "termos", "thermos", "earbud", "earbuds", "headset", "headphone",
+    "powerbank", "power bank", "charger", "kabel", "casing", "mouse",
+    "keyboard", "skincare", "tas", "topi", "kaos", "kaus", "dompet",
+    "stand", "holder", "kuas", "jepit", "gelas", "cangkir", "mug",
+    "kotak", "lampu", "botol", "tumbler", "pulpen", "pena", "buku",
+    "notebook", "matras", "yoga", "mainan", "balok", "kalung",
+)
+
+
+def _extract_shopping_params(
+    clean_message: str,
+    *,
+    default_mode: Literal["single_best", "budget_bundle"] = "budget_bundle",
+) -> Tuple[
+    Literal["single_best", "budget_bundle"],
+    float,
+    Literal["safe_trusted", "max_savings"],
+    Optional[str],
+    Optional[str],
+]:
+    """Mengekstrak parameter belanja (mode, max_budget, priority, category, keyword) dari pesan user."""
+    low = clean_message.lower()
+    budget_match = re.search(r"(\d{2,5})", clean_message)
+    max_budget = float(budget_match.group(1)) if budget_match else 150.0
+    if any(k in low for k in ("lebih murah", "turun", "hemat")):
+        max_budget = min(max_budget, 100.0)
+
+    if any(k in low for k in ("paket", "bundling", "bundle", "kombinasi")):
+        mode: Literal["single_best", "budget_bundle"] = "budget_bundle"
+    elif any(k in low for k in ("1 ", "satu", "terbaik")) or default_mode == "single_best":
+        mode = "single_best"
+    else:
+        mode = "budget_bundle"
+
+    priority: Literal["safe_trusted", "max_savings"] = (
+        "max_savings"
+        if any(k in low for k in ("hemat", "murah", "diskon"))
+        else "safe_trusted"
+    )
+
+    category: Optional[str] = None
+    for canon_cat, aliases in _SHOPPING_EXTRACTION_CATEGORIES:
+        if any(re.search(rf"\b{re.escape(alias)}\b", low) for alias in aliases):
+            category = canon_cat
+            break
+
+    keyword: Optional[str] = None
+    for kw in _SHOPPING_EXTRACTION_KEYWORDS:
+        if re.search(rf"\b{re.escape(kw)}\b", low):
+            keyword = kw
+            break
+
+    return mode, max_budget, priority, category, keyword
+
+
+def _run_shopping_translator_chain(
+    clean_message: str,
+    show_pinyin: bool,
+    current_user: Dict[str, Any],
+) -> Tuple[str, AssistantActionHandoff]:
+    """Menjalankan rantai shopping_assistant -> sentence_translator untuk rekomendasi produk & frasa Mandarinnya."""
+    from backend.api.studio import (
+        SentenceTranslateRequest,
+        ShoppingAdviseRequest,
+        advise_shopping,
+        translate_sentence_studio,
+    )
+
+    low = clean_message.lower()
+    mode, max_budget, priority, category, keyword = _extract_shopping_params(
+        clean_message,
+        default_mode="single_best",
+    )
+
+    shop_res = advise_shopping(
+        ShoppingAdviseRequest(
+            mode=mode,
+            category=category,
+            keyword=keyword,
+            max_budget=max_budget,
+            priority=priority,
+        ),
+        _current_user=current_user,
+    )
+    items = shop_res.get("items") or []
+    winner = shop_res.get("winner") or (items[0] if items else None)
+
+    audience: Literal["teman", "dosen_atasan", "umum"] = (
+        "dosen_atasan"
+        if any(k in low for k in ("dosen", "atasan", "resmi", "sopan"))
+        else ("teman" if "teman" in low else "umum")
+    )
+
+    if winner:
+        prod_name = str(winner.get("name") or "").strip()
+        prod_zh = str(winner.get("product_zh") or "").strip()
+        prod_label = f"{prod_name} ({prod_zh})" if prod_name and prod_zh else (prod_zh or prod_name)
+        if any(k in low for k in ("tawar", "nawar", "lebih murah", "diskon", "nego")):
+            text_to_translate = f"Permisi, apakah harga {prod_label} bisa lebih murah sedikit?"
+        elif any(k in low for k in ("stok", "stock", "ready", "tersedia")):
+            text_to_translate = f"Permisi, apakah produk {prod_label} ini masih ada stok?"
+        elif any(k in low for k in ("harga", "berapa")):
+            text_to_translate = f"Permisi, berapa harga produk {prod_label} ini?"
+        else:
+            text_to_translate = f"Permisi, apakah {prod_label} ini masih ada stok dan berapa harganya?"
+    else:
+        text_to_translate = clean_message
+
+    trans_res = translate_sentence_studio(
+        SentenceTranslateRequest(
+            text=text_to_translate,
+            direction="id_to_zh",
+            audience=audience,
+            show_pinyin=show_pinyin,
+        ),
+        _current_user=current_user,
+    )
+
+    translated = str(trans_res.get("translated_text") or "").strip()
+    pinyin_val = str(trans_res.get("pinyin") or "").strip()
+    pinyin_part = f" ({pinyin_val})" if show_pinyin and pinyin_val else ""
+    politeness_note = str(trans_res.get("politeness_note") or "").strip()
+
+    if winner:
+        price_val = winner.get("price_cny") if winner.get("price_cny") is not None else winner.get("price")
+        price_str = f"¥{price_val}" if price_val is not None else "-"
+        badge = str(winner.get("audit_badge") or "").strip()
+        prod_zh = str(winner.get("product_zh") or "").strip()
+        zh_suffix = f" ({prod_zh})" if prod_zh else ""
+        badge_suffix = f", {badge}" if badge else ""
+        shop_part = (
+            f"Rekomendasi produk (<= ¥{int(max_budget)}): **{winner.get('name', 'Produk')}**"
+            f"{zh_suffix} — {price_str}{badge_suffix}."
+        )
+    else:
+        shop_part = str(
+            shop_res.get("ai_tradeoff_summary")
+            or f"Belum ditemukan produk dengan batas harga <= ¥{int(max_budget)}."
+        )
+
+    trans_part = (
+        f"Kalimat Mandarin ke penjual: **{translated}**{pinyin_part}."
+        if translated
+        else ""
+    )
+    reply = " ".join(part for part in (shop_part, trans_part, politeness_note) if part).strip()
+
+    handoff = AssistantActionHandoff(
+        type="open_sentence_studio",
+        target_tab="sentence",
+        label="Buka Kalimat Belanja di Sentence Translator",
+        payload={
+            "text": text_to_translate,
+            "audience": audience,
+            "result": trans_res,
+            "shopping_recommendation": winner,
+            "shopping_summary": shop_res.get("ai_tradeoff_summary"),
+        },
+    )
+    return reply, handoff
+
+
 def _run_single_module(
     module: AllowedModule,
     clean_message: str,
@@ -1292,17 +1484,17 @@ def _run_single_module(
         )
 
     # shopping_assistant
-    budget_match = re.search(r"(\d{2,5})", clean_message)
-    max_budget = float(budget_match.group(1)) if budget_match else 150.0
-    if any(k in low for k in ("lebih murah", "turun", "hemat")):
-        max_budget = min(max_budget, 100.0)
-    mode = "single_best" if any(k in low for k in ("1 ", "satu", "terbaik")) else "budget_bundle"
-    priority = "max_savings" if "hemat" in low or "murah" in low else "safe_trusted"
+    mode, max_budget, priority, category, keyword = _extract_shopping_params(
+        clean_message,
+        default_mode="budget_bundle",
+    )
     res = advise_shopping(
         ShoppingAdviseRequest(
-            mode=mode,  # type: ignore[arg-type]
+            mode=mode,
+            category=category,
+            keyword=keyword,
             max_budget=max_budget,
-            priority=priority,  # type: ignore[arg-type]
+            priority=priority,
         ),
         _current_user=current_user,
     )
@@ -1311,7 +1503,13 @@ def _run_single_module(
         type="open_shopping_advisor",
         target_tab="shopping",
         label="Lihat Audit di Shopping Advisor",
-        payload={"mode": mode, "max_budget": max_budget, "priority": priority},
+        payload={
+            "mode": mode,
+            "max_budget": max_budget,
+            "priority": priority,
+            "category": category,
+            "keyword": keyword,
+        },
     )
 
 
@@ -1330,6 +1528,12 @@ def _execute_planned_workflow(
             show_pinyin=show_pinyin,
             session_ctx=session_ctx,
             use_session_context=use_session_context,
+        )
+    if "shopping_assistant" in pipeline and "sentence_translator" in pipeline:
+        return _run_shopping_translator_chain(
+            clean_message=clean_message,
+            show_pinyin=show_pinyin,
+            current_user=current_user,
         )
     if "hanzi_stroke" in pipeline and (len(pipeline) > 1 or pipeline == ["hanzi_stroke"]):
         return _run_hanzi_chain(

@@ -153,7 +153,7 @@ class HanTongBackendTests(unittest.TestCase):
         return {"Authorization": f"Bearer {token}"}
 
     def test_1_db_startup_health_and_column_inspector(self):
-        """Test 1: /api/v1/health & /api/v1/db/stats mengembalikan 6 tabel, row_count, source, dan columns."""
+        """Test 1: /api/v1/health & /api/v1/db/stats mengembalikan 7 tabel, row_count, source, dan columns."""
         with TestClient(app) as client:
             health_res = client.get("/api/v1/health")
             self.assertEqual(health_res.status_code, 200)
@@ -175,11 +175,13 @@ class HanTongBackendTests(unittest.TestCase):
                 "hanzi_strokes",
                 "dramas",
                 "culinary",
+                "culinary_ingredients",
                 "products",
             }
             self.assertEqual(set(stats_data["tables"].keys()), expected_tables)
             for table_name, meta in stats_data["tables"].items():
-                self.assertGreaterEqual(meta["row_count"], 7, f"Tabel {table_name} terlalu sedikit")
+                min_rows = 2 if table_name == "culinary_ingredients" else 7
+                self.assertGreaterEqual(meta["row_count"], min_rows, f"Tabel {table_name} terlalu sedikit")
                 self.assertIn(meta["source"], ("csv", "dummy_fallback"))
                 self.assertIsInstance(meta["columns"], list)
                 self.assertGreater(len(meta["columns"]), 0)
@@ -389,7 +391,9 @@ class HanTongBackendTests(unittest.TestCase):
             # Pastikan data_references terakumulasi dari kedua sub-agent tanpa duplikat
             refs = relay_data["data_references"]
             culinary_dishes = [
-                r.get("dish_zh") for r in refs if r.get("_agent") == "culinary_menu"
+                (r.get("dish_name_zh") or r.get("dish_zh"))
+                for r in refs
+                if r.get("_agent") == "culinary_menu"
             ]
             hanzi_chars = [
                 r.get("character") for r in refs if r.get("_agent") == "hanzi_stroke"
@@ -455,17 +459,31 @@ class HanTongBackendTests(unittest.TestCase):
         """Test 8: Filter teks fleksibel substring & kesiapan tool untuk Quick Prompt [Multi-Agent]."""
         culinary_flavor = json.loads(search_culinary.invoke({"flavor": "pedas", "limit": 5}))
         self.assertGreater(culinary_flavor["count"], 0)
-        self.assertEqual(culinary_flavor["records"][0]["dish_zh"], "麻婆豆腐")
+        first_dish = culinary_flavor["records"][0].get("dish_name_zh") or culinary_flavor["records"][0].get("dish_zh")
+        self.assertEqual(first_dish, "麻婆豆腐")
+
+        culinary_no_pork = json.loads(search_culinary.invoke({"flavor": "pedas", "no_pork": True, "limit": 5}))
+        self.assertGreater(culinary_no_pork["count"], 0)
+        for rec in culinary_no_pork["records"]:
+            self.assertTrue(rec.get("dish_name_zh") or rec.get("dish_zh"))
+            self.assertNotIn(str(rec.get("contains_pork", "")).lower(), ("true", "1", "yes"))
+            self.assertNotIn("mengandung babi", str(rec.get("halal_note", "")).lower())
 
         culinary_sichuan = json.loads(search_culinary.invoke({"query": "Sichuan", "limit": 5}))
         self.assertGreater(culinary_sichuan["count"], 0)
-        self.assertIn("麻婆豆腐", [r["dish_zh"] for r in culinary_sichuan["records"]])
+        self.assertIn(
+            "麻婆豆腐",
+            [r.get("dish_name_zh") or r.get("dish_zh") for r in culinary_sichuan["records"]],
+        )
 
         culinary_multi = json.loads(
             search_culinary.invoke({"query": "makanan", "region": "Sichuan", "flavor": "pedas"})
         )
         self.assertGreater(culinary_multi["count"], 0)
-        self.assertIn("麻婆豆腐", [r["dish_zh"] for r in culinary_multi["records"]])
+        self.assertIn(
+            "麻婆豆腐",
+            [r.get("dish_name_zh") or r.get("dish_zh") for r in culinary_multi["records"]],
+        )
 
         drama_res = json.loads(search_dramas.invoke({"genre": "romantis", "min_year": 2020}))
         self.assertGreater(drama_res["count"], 0)

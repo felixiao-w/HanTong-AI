@@ -3,7 +3,13 @@
 import re
 from typing import Any, Dict, List, Optional
 
-from backend.core.llm_gateway import build_relay_query, run_tool_augmented_agent
+from backend.core.llm_gateway import (
+    LLMConfigurationError,
+    LLMRateLimitError,
+    LLMServiceUnavailableError,
+    build_relay_query,
+    run_tool_augmented_agent,
+)
 
 from .prompts import SYSTEM_PROMPT
 from .tools import (
@@ -145,14 +151,17 @@ def run(
         fallback_tool = get_hanzi_strokes
         fallback_args = stroke_args
 
-    return run_tool_augmented_agent(
-        agent_name=AGENT_NAME,
-        system_prompt=SYSTEM_PROMPT,
-        user_message=message,
-        tools=[get_hanzi_strokes, get_hanzi_stats],
-        fallback_tool=fallback_tool,
-        fallback_args=fallback_args,
-        fallback_fn=_fallback_lookup,
-        history=history,
-        context=context,
-    )
+    try:
+        return run_tool_augmented_agent(
+            agent_name=AGENT_NAME,
+            system_prompt=SYSTEM_PROMPT,
+            user_message=message,
+            tools=[get_hanzi_strokes, get_hanzi_stats],
+            fallback_tool=fallback_tool,
+            fallback_args=fallback_args,
+            fallback_fn=_fallback_lookup,
+            history=history,
+            context=context,
+        )
+    except (LLMRateLimitError, LLMServiceUnavailableError, LLMConfigurationError):
+        raise

@@ -3,7 +3,7 @@
 import re
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import pandas as pd
 
@@ -15,6 +15,7 @@ TABLE_CSV_MAP: Dict[str, str] = {
     "hanzi_strokes": "03_hanzi_radicals_strokes.csv",
     "dramas": "04_chinese_dramas_movies.csv",
     "culinary": "05_chinese_culinary_menu.csv",
+    "culinary_ingredients": "05_chinese_ingredients_info.csv",
     "products": "06_ecommerce_products.csv",
 }
 
@@ -461,6 +462,44 @@ FALLBACK_DATA: Dict[str, List[Dict[str, Any]]] = {
             "description_id": "Sajian makan bersama di mana bahan segar direbus langsung di meja dalam panci kuah mendidih penuh cabai dan rempah.",
         },
     ],
+    "culinary_ingredients": [
+        {
+            "ingredient_zh": "八角",
+            "ingredient_idn": "bunga lawang",
+            "ingredient_category": "bumbu & saus",
+            "kcal": 195.0,
+            "protein_g": 3.8,
+            "fat_g": 5.6,
+            "carbs_g": 75.4,
+            "fiber_g": 43.0,
+            "sodium_mg": 14.7,
+            "calcium_mg": 41.0,
+            "iron_mg": 6.3,
+            "vit_c_mg": None,
+            "cholesterol_mg": None,
+            "benefits": "Menghangatkan perut dan menambah aroma rempah pada sup atau semur.",
+            "suitable_for": "Umum",
+            "not_suitable_for": "Penderita panas dalam berat",
+        },
+        {
+            "ingredient_zh": "豆腐",
+            "ingredient_idn": "tahu",
+            "ingredient_category": "protein nabati",
+            "kcal": 81.0,
+            "protein_g": 8.1,
+            "fat_g": 3.7,
+            "carbs_g": 4.2,
+            "fiber_g": 0.4,
+            "sodium_mg": 7.2,
+            "calcium_mg": 164.0,
+            "iron_mg": 1.9,
+            "vit_c_mg": 0.0,
+            "cholesterol_mg": 0.0,
+            "benefits": "Sumber protein nabati dan kalsium yang mudah dicerna.",
+            "suitable_for": "Vegetarian dan diet sehat",
+            "not_suitable_for": "Alergi kedelai",
+        },
+    ],
     "products": [
         {
             "id": 1,
@@ -595,21 +634,28 @@ _COLUMN_ALIASES: Dict[str, Tuple[str, ...]] = {
     "level": ("hsk_level", "level", "hsk", "grade", "difficulty_hsk"),
     "hsk_level": ("hsk_level", "level", "hsk", "grade", "difficulty_hsk"),
     "price": (
-        "price",
+        "discount_price_cny",
+        "discounted_price",
         "price_cny",
+        "price_cny_sim",
+        "original_price_cny",
+        "price",
         "price_usd",
         "price_idr",
         "cost",
         "amount",
         "actual_price",
-        "discounted_price",
     ),
     "year": ("year", "release_year", "aired_year", "publish_year"),
-    "rating": ("rating", "score", "imdb_rating", "douban_rating"),
+    "rating": ("rating_mdl", "rating_avg", "rating_5", "rating", "score", "imdb_rating", "douban_rating"),
+    "title_zh": ("title_native", "title_zh", "chinese_title", "native_title"),
+    "dish_zh": ("dish_name_zh", "dish_zh", "chinese_name", "name_zh"),
+    "product_zh": ("product_name_zh", "product_zh", "name_zh"),
     "strokes": ("stroke_count", "strokes", "total_strokes", "stroke"),
     "stroke_count": ("stroke_count", "strokes", "total_strokes", "stroke"),
-    "flavor": ("flavor", "flavor_profile", "taste", "spicy_level"),
-    "ingredient": ("ingredient", "ingredients", "main_ingredients"),
+    "flavor": ("flavor_idn", "flavor_zh", "flavor", "flavor_profile", "taste", "spicy_level"),
+    "ingredient": ("ingredient", "ingredients", "main_ingredients", "primary_ingredient_idn", "primary_ingredient_zh"),
+    "duration": ("duration_min", "total_runtime_min", "duration", "runtime"),
     "genre": ("genre", "genres", "listed_in", "category", "tags"),
     "region": ("region", "cuisine", "origin", "province", "area"),
     "category": ("category", "categories", "type", "topic"),
@@ -617,9 +663,16 @@ _COLUMN_ALIASES: Dict[str, Tuple[str, ...]] = {
 }
 
 
-def _connect(db_path: Optional[Path] = None) -> sqlite3.Connection:
+def _resolve_db_path(db_path: Optional[Union[Path, str]] = None) -> Path:
+    """Mengonversi argumen db_path menjadi objek Path dengan fallback DB_PATH."""
+    if db_path is None:
+        return DB_PATH
+    return db_path if isinstance(db_path, Path) else Path(db_path)
+
+
+def _connect(db_path: Optional[Union[Path, str]] = None) -> sqlite3.Connection:
     """Membuka koneksi sqlite3 dengan timeout 15s dan row_factory dict-like."""
-    target = db_path or DB_PATH
+    target = _resolve_db_path(db_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(target), timeout=15.0)
     conn.row_factory = sqlite3.Row
@@ -682,38 +735,125 @@ def _sync_fts_table(
     )
 
 
-def init_db(db_path: Optional[Path] = None) -> Dict[str, Any]:
-    """Inisialisasi SQLite mandarin.db: import CSV dari data/, dummy fallback, dan indeks FTS5."""
-    target = db_path or DB_PATH
+def _ensure_ingestion_meta_schema(conn: sqlite3.Connection) -> None:
+    """Membuat atau memigrasi tabel `_ingestion_meta` termasuk kolom sidik jari CSV."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS _ingestion_meta (
+            table_name TEXT PRIMARY KEY,
+            csv_file TEXT NOT NULL,
+            source TEXT NOT NULL,
+            row_count INTEGER NOT NULL,
+            csv_path TEXT NOT NULL DEFAULT '',
+            csv_size INTEGER NOT NULL DEFAULT 0,
+            csv_mtime_ns INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    meta_cols = set(_get_table_columns(conn, "_ingestion_meta"))
+    if "csv_path" not in meta_cols:
+        conn.execute("ALTER TABLE _ingestion_meta ADD COLUMN csv_path TEXT NOT NULL DEFAULT ''")
+    if "csv_size" not in meta_cols:
+        conn.execute("ALTER TABLE _ingestion_meta ADD COLUMN csv_size INTEGER NOT NULL DEFAULT 0")
+    if "csv_mtime_ns" not in meta_cols:
+        conn.execute("ALTER TABLE _ingestion_meta ADD COLUMN csv_mtime_ns INTEGER NOT NULL DEFAULT 0")
+
+
+def _get_csv_fingerprint(csv_path: Path) -> Tuple[str, str, int, int]:
+    """Mengembalikan `(source, resolved_path, size, mtime_ns)` untuk file CSV di disk."""
+    try:
+        if csv_path.exists() and csv_path.is_file():
+            st = csv_path.stat()
+            if st.st_size > 0:
+                return ("csv", str(csv_path.resolve()), int(st.st_size), int(st.st_mtime_ns))
+    except OSError:
+        pass
+    return ("dummy_fallback", "", 0, 0)
+
+
+def init_db(db_path: Optional[Union[Path, str]] = None, force: bool = False) -> Dict[str, Any]:
+    """Inisialisasi SQLite mandarin.db: import CSV dari data/, dummy fallback, & FTS5 berbasis sidik jari CSV."""
+    target = _resolve_db_path(db_path)
     conn = _connect(target)
     table_summary: Dict[str, Dict[str, Any]] = {}
+    did_write = False
+    meta_schema_ready = False
 
     try:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS _ingestion_meta (
-                table_name TEXT PRIMARY KEY,
-                csv_file TEXT NOT NULL,
-                source TEXT NOT NULL,
-                row_count INTEGER NOT NULL
-            )
-            """
-        )
+        existing_tables = {
+            row["name"]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+
+        existing_meta: Dict[str, Dict[str, Any]] = {}
+        if "_ingestion_meta" in existing_tables:
+            meta_cols = set(_get_table_columns(conn, "_ingestion_meta"))
+            has_fp_cols = {"csv_path", "csv_size", "csv_mtime_ns"}.issubset(meta_cols)
+            meta_schema_ready = has_fp_cols
+            if has_fp_cols:
+                for row in conn.execute(
+                    "SELECT table_name, csv_file, source, row_count, csv_path, csv_size, csv_mtime_ns "
+                    "FROM _ingestion_meta"
+                ).fetchall():
+                    existing_meta[str(row["table_name"])] = dict(row)
 
         for table_name, csv_filename in TABLE_CSV_MAP.items():
             csv_path = get_data_path(csv_filename)
+            expected_source, cur_csv_path, cur_csv_size, cur_csv_mtime_ns = _get_csv_fingerprint(csv_path)
+
+            if (
+                not force
+                and table_name in existing_tables
+                and f"{table_name}_fts" in existing_tables
+                and table_name in existing_meta
+            ):
+                meta = existing_meta[table_name]
+                if (
+                    meta.get("csv_file") == csv_filename
+                    and meta.get("source") == expected_source
+                    and str(meta.get("csv_path") or "") == cur_csv_path
+                    and int(meta.get("csv_size") or 0) == cur_csv_size
+                    and int(meta.get("csv_mtime_ns") or 0) == cur_csv_mtime_ns
+                ):
+                    actual_columns = _get_table_columns(conn, table_name)
+                    fts_columns = _get_table_columns(conn, f"{table_name}_fts")
+                    expected_fts_cols = [f"f_{c}" for c in actual_columns]
+                    if actual_columns and fts_columns == expected_fts_cols:
+                        cnt_row = conn.execute(
+                            f"SELECT COUNT(*) AS cnt FROM {_quote_ident(table_name)}"
+                        ).fetchone()
+                        actual_count = int(cnt_row["cnt"] or 0) if cnt_row else 0
+                        if actual_count > 0:
+                            table_summary[table_name] = {
+                                "row_count": actual_count,
+                                "source": expected_source,
+                                "columns": actual_columns,
+                                "csv_file": csv_filename,
+                                "skipped": True,
+                            }
+                            continue
+
+            if not meta_schema_ready:
+                _ensure_ingestion_meta_schema(conn)
+                meta_schema_ready = True
+
             df = pd.DataFrame()
             source = "dummy_fallback"
 
-            if csv_path.exists() and csv_path.is_file() and csv_path.stat().st_size > 0:
+            if expected_source == "csv":
                 loaded_df = _read_csv_safely(csv_path)
                 if not loaded_df.empty:
                     df = loaded_df
                     source = "csv"
 
             if df.empty:
-                df = pd.DataFrame(FALLBACK_DATA[table_name])
+                df = pd.DataFrame(FALLBACK_DATA.get(table_name, []))
                 source = "dummy_fallback"
+                saved_path, saved_size, saved_mtime_ns = "", 0, 0
+            else:
+                saved_path, saved_size, saved_mtime_ns = cur_csv_path, cur_csv_size, cur_csv_mtime_ns
 
             df.columns = normalize_column_names(list(df.columns))
             df.to_sql(table_name, conn, if_exists="replace", index=False)
@@ -724,23 +864,31 @@ def init_db(db_path: Optional[Path] = None) -> Dict[str, Any]:
             row_count = int(len(df))
             conn.execute(
                 """
-                INSERT INTO _ingestion_meta (table_name, csv_file, source, row_count)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO _ingestion_meta (
+                    table_name, csv_file, source, row_count, csv_path, csv_size, csv_mtime_ns
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(table_name) DO UPDATE SET
                     csv_file = excluded.csv_file,
                     source = excluded.source,
-                    row_count = excluded.row_count
+                    row_count = excluded.row_count,
+                    csv_path = excluded.csv_path,
+                    csv_size = excluded.csv_size,
+                    csv_mtime_ns = excluded.csv_mtime_ns
                 """,
-                (table_name, csv_filename, source, row_count),
+                (table_name, csv_filename, source, row_count, saved_path, saved_size, saved_mtime_ns),
             )
+            did_write = True
             table_summary[table_name] = {
                 "row_count": row_count,
                 "source": source,
                 "columns": actual_columns,
                 "csv_file": csv_filename,
+                "skipped": False,
             }
 
-        conn.commit()
+        if did_write:
+            conn.commit()
     finally:
         conn.close()
 
@@ -750,9 +898,9 @@ def init_db(db_path: Optional[Path] = None) -> Dict[str, Any]:
     }
 
 
-def ensure_db_initialized(db_path: Optional[Path] = None) -> None:
-    """Memastikan mandarin.db beserta ke-6 tabel utama dan tabel FTS5 sudah tersedia."""
-    target = db_path or DB_PATH
+def ensure_db_initialized(db_path: Optional[Union[Path, str]] = None) -> None:
+    """Memastikan mandarin.db beserta ke-7 tabel utama dan tabel FTS5 sudah tersedia."""
+    target = _resolve_db_path(db_path)
     if not target.exists():
         init_db(target)
         return

@@ -414,10 +414,16 @@ class StudioAndGuardrailTests(unittest.TestCase):
             self.assertIsNotNone(data["relaxed_notice"])
             self.assertIsNotNone(data["primary_dish"])
             all_dishes = [d for d in [data["primary_dish"], data["companion_dish"], *data["items"]] if d]
+            self.assertGreater(len(all_dishes), 0)
             dish_names = {d["dish_zh"] for d in all_dishes}
+            for dish in all_dishes:
+                self.assertTrue(dish.get("dish_zh"))
+                self.assertTrue(dish.get("pinyin"))
+                self.assertTrue(dish.get("dish_id"))
+                self.assertTrue(dish.get("halal_note"))
+                self.assertNotIn("mengandung babi", str(dish.get("halal_note", "")).lower())
             # Hidangan pedas & berbabi wajib tersingkir
-            self.assertTrue(dish_names.isdisjoint({"麻婆豆腐", "宫保鸡丁", "兰州牛肉面", "小笼包", "麻辣火锅"}))
-            self.assertTrue(dish_names.issubset({"北京烤鸭", "番茄炒蛋"}))
+            self.assertTrue(dish_names.isdisjoint({"麻婆豆腐", "宫保鸡丁", "小笼包", "麻辣火锅"}))
 
             # Vegetarian + not_spicy
             veg_res = client.post(
@@ -430,7 +436,44 @@ class StudioAndGuardrailTests(unittest.TestCase):
                 },
             )
             self.assertEqual(veg_res.status_code, 200, veg_res.text)
-            self.assertEqual(veg_res.json()["primary_dish"]["dish_zh"], "番茄炒蛋")
+            veg_data = veg_res.json()
+            veg_items = [d for d in [veg_data["primary_dish"], veg_data["companion_dish"], *veg_data["items"]] if d]
+            self.assertGreater(len(veg_items), 0)
+            veg_names = {d["dish_zh"] for d in veg_items}
+            self.assertTrue(veg_names.isdisjoint({"麻婆豆腐", "宫保鸡丁", "兰州牛肉面", "北京烤鸭", "小笼包", "麻辣火锅"}))
+
+            # Verifikasi silang langsung ke baris sumber SQLite `culinary`
+            conn = sqlite3.connect(str(self.test_db_path))
+            conn.row_factory = sqlite3.Row
+            try:
+                cols = {str(r["name"]) for r in conn.execute('PRAGMA table_info("culinary")').fetchall()}
+                zh_col = "dish_name_zh" if "dish_name_zh" in cols else "dish_zh"
+                is_true = lambda v: str(v).strip().lower() in ("true", "1", "1.0", "yes", "ya")
+
+                for dz in dish_names:
+                    rows = conn.execute(f'SELECT * FROM "culinary" WHERE "{zh_col}" = ?', (dz,)).fetchall()
+                    self.assertGreater(len(rows), 0)
+                    if "contains_pork" in cols and "is_spicy" in cols:
+                        self.assertTrue(
+                            any((not is_true(r["contains_pork"])) and (not is_true(r["is_spicy"])) for r in rows),
+                            f"Bocor pantangan not_spicy/no_pork pada {dz}",
+                        )
+
+                for dz in veg_names:
+                    rows = conn.execute(f'SELECT * FROM "culinary" WHERE "{zh_col}" = ?', (dz,)).fetchall()
+                    self.assertGreater(len(rows), 0)
+                    if {"is_vegetarian", "contains_pork", "is_spicy"}.issubset(cols):
+                        self.assertTrue(
+                            any(
+                                is_true(r["is_vegetarian"])
+                                and (not is_true(r["contains_pork"]))
+                                and (not is_true(r["is_spicy"]))
+                                for r in rows
+                            ),
+                            f"Bocor pantangan vegetarian/not_spicy pada {dz}",
+                        )
+            finally:
+                conn.close()
 
     def test_7_shopping_advise_budget_bundle_and_dynamic_schema(self):
         """Test 7: /shopping/advise mode budget_bundle mematuhi max_budget, audit_badge, & skema dinamis."""
@@ -571,11 +614,29 @@ class StudioAndGuardrailTests(unittest.TestCase):
             self.assertGreater(len(d_id["grammar_breakdown"]), 0)
             self.assertIsInstance(d_id["corpus_examples"], list)
 
+            conn = sqlite3.connect(str(self.test_db_path))
+            conn.row_factory = sqlite3.Row
+            try:
+                sample_row = conn.execute(
+                    'SELECT mandarin, indonesian FROM "sentences" '
+                    "WHERE mandarin LIKE '%麻婆豆腐%' AND TRIM(COALESCE(indonesian, '')) != '' LIMIT 1"
+                ).fetchone()
+                if sample_row is None:
+                    sample_row = conn.execute(
+                        'SELECT mandarin, indonesian FROM "sentences" '
+                        "WHERE TRIM(COALESCE(mandarin, '')) != '' AND TRIM(COALESCE(indonesian, '')) != '' LIMIT 1"
+                    ).fetchone()
+                self.assertIsNotNone(sample_row)
+                sample_zh = str(sample_row["mandarin"]).strip()
+                sample_id = str(sample_row["indonesian"]).strip()
+            finally:
+                conn.close()
+
             ok_zh = client.post(
                 "/api/v1/studio/sentence/translate",
                 headers=headers,
                 json={
-                    "text": "服务员，请给我一份麻婆豆腐，少辣。",
+                    "text": sample_zh,
                     "direction": "zh_to_id",
                     "audience": "umum",
                     "show_pinyin": True,
@@ -583,8 +644,10 @@ class StudioAndGuardrailTests(unittest.TestCase):
             )
             self.assertEqual(ok_zh.status_code, 200, ok_zh.text)
             d_zh = ok_zh.json()
-            self.assertIn("Mapo Tofu", d_zh["translated_text"])
-            self.assertIn("麻", d_zh["hanzi_tokens"])
+            self.assertTrue(d_zh["translated_text"])
+            self.assertIn(sample_id.lower(), d_zh["translated_text"].lower())
+            first_cjk = next(ch for ch in sample_zh if "\u4e00" <= ch <= "\u9fff")
+            self.assertIn(first_cjk, d_zh["hanzi_tokens"])
 
 
 if __name__ == "__main__":

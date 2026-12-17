@@ -3,7 +3,13 @@
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from backend.core.llm_gateway import build_relay_query, run_tool_augmented_agent
+from backend.core.llm_gateway import (
+    LLMConfigurationError,
+    LLMRateLimitError,
+    LLMServiceUnavailableError,
+    build_relay_query,
+    run_tool_augmented_agent,
+)
 
 from .prompts import SYSTEM_PROMPT
 from .tools import (
@@ -251,14 +257,17 @@ def run(
         fallback_tool = get_hsk_vocab
         fallback_args = vocab_args
 
-    return run_tool_augmented_agent(
-        agent_name=AGENT_NAME,
-        system_prompt=SYSTEM_PROMPT,
-        user_message=message,
-        tools=[get_hsk_vocab, get_hsk_stats],
-        fallback_tool=fallback_tool,
-        fallback_args=fallback_args,
-        fallback_fn=_fallback_lookup,
-        history=history,
-        context=context,
-    )
+    try:
+        return run_tool_augmented_agent(
+            agent_name=AGENT_NAME,
+            system_prompt=SYSTEM_PROMPT,
+            user_message=message,
+            tools=[get_hsk_vocab, get_hsk_stats],
+            fallback_tool=fallback_tool,
+            fallback_args=fallback_args,
+            fallback_fn=_fallback_lookup,
+            history=history,
+            context=context,
+        )
+    except (LLMRateLimitError, LLMServiceUnavailableError, LLMConfigurationError):
+        raise
