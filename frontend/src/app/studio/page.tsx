@@ -490,6 +490,8 @@ function StudioWorkspaceContent() {
       data-module={activeTab}
       className="studio-workspace-bg min-h-screen overflow-x-clip text-[var(--text-primary)]"
     >
+      <StudioHeroBackdrop />
+
       {/* Invisible Left-Edge Hit Zone agar kursor mentok kiri langsung memicu kapsul */}
       <div
         aria-hidden="true"
@@ -835,7 +837,7 @@ function StudioWorkspaceContent() {
 
       {/* Main Workspace Canvas: Synchronized Push-Layout mengikuti isExpanded (88px kapsul 12+64+12 <-> 256px full-edge docked) */}
       <div
-        className={`flex min-h-screen min-w-0 flex-1 flex-col transition-[padding-left] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`relative z-10 flex min-h-screen min-w-0 flex-1 flex-col transition-[padding-left] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isExpanded ? "lg:pl-[256px]" : "lg:pl-[88px]"
         }`}
       >
@@ -1003,5 +1005,29 @@ export default function StudioPage() {
     <Suspense fallback={<div className="studio-workspace-bg min-h-screen" />}>
       <StudioWorkspaceContent />
     </Suspense>
+  );
+}
+
+function StudioHeroBackdrop() {
+  return (
+    <div aria-hidden="true" className="studio-hero-backdrop fixed inset-0 z-0">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/images/chuangling-light.jpeg"
+        alt=""
+        decoding="async"
+        fetchPriority="high"
+        className="studio-hero-photo studio-hero-photo-light"
+      />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/images/chuangling-dark.jpeg"
+        alt=""
+        decoding="async"
+        fetchPriority="high"
+        className="studio-hero-photo studio-hero-photo-dark"
+      />
+      <div className="studio-hero-veil" />
+    </div>
   );
 }
