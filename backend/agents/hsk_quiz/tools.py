@@ -4,20 +4,61 @@ import json
 import re
 import sqlite3
 import unicodedata
-from typing import Any, Dict, List, Optional, Tuple, Union
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from langchain_core.tools import tool
 
 from backend.core import db
+from backend.core.domain_utils import parse_int, strip_internal_fields
 
-SELECTED_COLUMNS = [
+HSK_FULL_COLUMNS = [
     "level",
     "hanzi",
     "pinyin",
     "part_of_speech",
     "entry",
+    "homograph",
     "level_label",
+    "source_pdf_page",
     "definition",
+]
+
+SELECTED_COLUMNS = list(HSK_FULL_COLUMNS)
+
+POS_LABEL_MAP: Dict[str, str] = {
+    "动": "Kata Kerja (动词)",
+    "名": "Kata Benda (名词)",
+    "形": "Kata Sifat (形容词)",
+    "副": "Kata Keterangan (副词)",
+    "量": "Kata Satuan (量词)",
+    "代": "Kata Ganti (代词)",
+    "连": "Kata Hubung (连词)",
+    "介": "Preposisi (介词)",
+    "助": "Partikel (助词)",
+    "数": "Kata Bilangan (数词)",
+    "叹": "Kata Seru (叹词)",
+    "前缀": "Awalan (前缀)",
+    "后缀": "Akhiran (后缀)",
+    "拟声": "Onomatope (拟声)",
+    "kata kerja": "Kata Kerja (动词)",
+    "kata benda": "Kata Benda (名词)",
+    "kata sifat": "Kata Sifat (形容词)",
+    "salam": "Salam / Ungkapan",
+    "ungkapan": "Ungkapan",
+}
+
+ALL_POS_LABELS: List[str] = [
+    "Kata Kerja (动词)",
+    "Kata Benda (名词)",
+    "Kata Sifat (形容词)",
+    "Kata Keterangan (副词)",
+    "Kata Satuan (量词)",
+    "Kata Ganti (代词)",
+    "Kata Hubung (连词)",
+    "Preposisi (介词)",
+    "Partikel (助词)",
+    "Kata Bilangan (数词)",
 ]
 
 POS_IDIOM_PHRASE = "__IDIOM_PHRASE__"
@@ -280,6 +321,118 @@ _ID_TO_EN_SEARCH_HINTS: Dict[str, str] = {
     "kota": "city",
     "negara": "country",
 }
+
+
+def _format_homograph_value(value: Any) -> str:
+    """Menormalisasi nilai indeks homograf (`1.0` -> `'1'`, kosong/NaN -> `''`)."""
+    if value is None or isinstance(value, bool):
+        return ""
+    if isinstance(value, float):
+        if value != value:
+            return ""
+        if abs(value - round(value)) < 1e-6:
+            return str(int(round(value)))
+        return str(value)
+    text = str(value).strip()
+    if not text or text.lower() in {"nan", "none", "null"}:
+        return ""
+    if re.fullmatch(r"\d+\.0+", text):
+        return text.split(".", 1)[0]
+    return text
+
+
+def _format_hsk_row(row: sqlite3.Row, output_columns: List[str]) -> Dict[str, Any]:
+    """Memformat baris HSK SQLite serta membersihkan angka float homograf/halaman."""
+    formatted = db._format_row(row, output_columns)
+    if "homograph" in formatted:
+        formatted["homograph"] = _format_homograph_value(formatted.get("homograph"))
+    if "source_pdf_page" in formatted and formatted.get("source_pdf_page") not in (None, ""):
+        parsed_page = parse_int(formatted.get("source_pdf_page"))
+        if parsed_page is not None:
+            formatted["source_pdf_page"] = parsed_page
+    return formatted
+
+
+def short_definition(raw_def: Any, max_len: int = 95) -> str:
+    """Memadatkan definisi kamus menjadi ringkas agar opsi pilihan ganda bersih."""
+    text = re.sub(r"\s+", " ", str(raw_def or "")).strip()
+    if not text:
+        return ""
+    clauses = [c.strip() for c in text.split(";") if c.strip()]
+    concise = "; ".join(clauses[:2]) if clauses else text
+    if len(concise) <= max_len:
+        return concise
+    return concise[: max_len - 3].rstrip(" ;,") + "..."
+
+
+def pos_to_label(raw_pos: Any) -> Optional[str]:
+    """Memetakan tag `part_of_speech` SQLite ke label kelas kata Bahasa Indonesia."""
+    text = str(raw_pos or "").strip()
+    if not text:
+        return None
+    low = text.lower()
+    if low in POS_LABEL_MAP:
+        return POS_LABEL_MAP[low]
+
+    best_idx: Optional[int] = None
+    best_label: Optional[str] = None
+    for tag in _MANDARIN_POS_TAGS:
+        pos_idx = text.find(tag)
+        if pos_idx != -1 and tag in POS_LABEL_MAP:
+            if best_idx is None or pos_idx < best_idx:
+                best_idx = pos_idx
+                best_label = POS_LABEL_MAP[tag]
+    return best_label
+
+
+def all_pos_labels_for_word(raw_pos: Any) -> set[str]:
+    """Mengembalikan semua label POS yang cocok untuk kata agar distraktor POS tidak ambigu."""
+    text = str(raw_pos or "").strip()
+    if not text:
+        return set()
+    labels: set[str] = set()
+    low = text.lower()
+    if low in POS_LABEL_MAP:
+        labels.add(POS_LABEL_MAP[low])
+    remaining = text
+    for tag in _MANDARIN_POS_TAGS:
+        if tag in remaining and tag in POS_LABEL_MAP:
+            labels.add(POS_LABEL_MAP[tag])
+            remaining = remaining.replace(tag, "")
+    return labels
+
+
+def parse_pinyin_variants(pinyin: Any) -> List[str]:
+    """Memecah variasi pelafalan Pinyin bergaris miring (misal `shéi/shuí` -> ['shéi', 'shuí'])."""
+    raw = str(pinyin or "").strip()
+    if not raw:
+        return []
+    variants: List[str] = []
+    seen: set[str] = set()
+    for part in re.split(r"\s*[/|｜]\s*", raw):
+        cleaned = part.strip()
+        key = cleaned.lower()
+        if cleaned and key not in seen:
+            seen.add(key)
+            variants.append(cleaned)
+    return variants
+
+
+def is_multi_pos_tag(pos: Any) -> bool:
+    """Mengembalikan True jika entri memiliki lebih dari satu kelas kata (misal `动、名`, `数、（副）`)."""
+    raw = str(pos or "").strip()
+    if not raw:
+        return False
+    if re.search(r"[、/,·；;]", raw):
+        return True
+    stripped = re.sub(r"[（）()\[\]\s]+", "", raw)
+    matched = 0
+    cursor = stripped
+    for tag in _MANDARIN_POS_TAGS:
+        if tag in cursor:
+            matched += 1
+            cursor = cursor.replace(tag, "")
+    return matched > 1
 
 
 def _resolve_hsk_output_columns(actual_columns: List[str]) -> List[str]:
@@ -588,7 +741,7 @@ def _lookup_hanzi_records(
                     _level_rank_from_row(r, level_col),
                 ),
             )
-        return [db._format_row(r, output_columns) for r in rows[:limit]]
+        return [_format_hsk_row(r, output_columns) for r in rows[:limit]]
 
     # 2. Substring match pada kolom hanzi
     like_parts = [f"COALESCE(CAST(t.{db._quote_ident(hanzi_col)} AS TEXT), '') LIKE ?" for _ in cjk_terms]
@@ -601,7 +754,7 @@ def _lookup_hanzi_records(
     )
     sub_rows = conn.execute(sub_sql, [*like_params, *where_params, limit]).fetchall()
     if sub_rows:
-        return [db._format_row(r, output_columns) for r in sub_rows]
+        return [_format_hsk_row(r, output_columns) for r in sub_rows]
 
     # 3. Contained-word fallback (misal query frasa/kalimat panjang '我想吃包子')
     long_terms = [t for t in cjk_terms if len(t) >= 2]
@@ -615,7 +768,7 @@ def _lookup_hanzi_records(
         )
         contain_rows = conn.execute(contain_sql, [*long_terms, *where_params, limit]).fetchall()
         if contain_rows:
-            return [db._format_row(r, output_columns) for r in contain_rows]
+            return [_format_hsk_row(r, output_columns) for r in contain_rows]
 
     return []
 
@@ -668,7 +821,7 @@ def _search_fts5_hsk(
     )
     try:
         rows = conn.execute(sql, [match_expr, *where_params, limit]).fetchall()
-        return [db._format_row(r, output_columns) for r in rows]
+        return [_format_hsk_row(r, output_columns) for r in rows]
     except sqlite3.OperationalError:
         return []
 
@@ -729,7 +882,7 @@ def _search_like_and_pinyin_hsk(
             sql, [*score_params, *score_params, *where_params, limit]
         ).fetchall()
         if rows:
-            return [db._format_row(r, output_columns) for r in rows]
+            return [_format_hsk_row(r, output_columns) for r in rows]
 
     # Pinyin tanpa nada / spasi (misal 'buhaoyisi', 'nu'/'nv' -> 'nǚ')
     pinyin_col = db._resolve_column_name("pinyin", actual_columns)
@@ -759,9 +912,9 @@ def _search_like_and_pinyin_hsk(
             if not norm_py:
                 continue
             if norm_py in q_variants:
-                exact_hits.append(db._format_row(row, output_columns))
+                exact_hits.append(_format_hsk_row(row, output_columns))
             elif any(v in norm_py for v in q_variants if len(v) >= 2):
-                partial_hits.append(db._format_row(row, output_columns))
+                partial_hits.append(_format_hsk_row(row, output_columns))
             if len(exact_hits) >= limit:
                 break
 
@@ -905,7 +1058,248 @@ def query_hsk_records(
             f"{where_sql} ORDER BY {order_sql} LIMIT ?"
         )
         rows = conn.execute(plain_sql, [*where_params, safe_limit]).fetchall()
-        return [db._format_row(r, output_columns) for r in rows]
+        return [_format_hsk_row(r, output_columns) for r in rows]
+    finally:
+        conn.close()
+
+
+def fetch_hsk_pool(
+    level: Optional[Union[str, int]] = None,
+    pos_filter: Optional[str] = None,
+    limit: int = 500,
+    exclude_hanzi: Optional[set[str]] = None,
+    *,
+    norm_level: Optional[str] = None,
+    pos_arg: Optional[str] = None,
+    require_definition: bool = True,
+    db_path: Optional[Path] = None,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Mengambil pool kosakata acak `hsk_vocab` lengkap dengan metadata homograf, multi-POS, & variasi Pinyin."""
+    raw_level = norm_level if norm_level is not None else level
+    raw_level_str = str(raw_level or "").strip()
+    if raw_level_str in ("", "__ALL__", "all", "ALL"):
+        where_level: Optional[Union[str, int]] = None
+        fallback_level = ""
+    else:
+        where_level = normalize_hsk_level(raw_level) or raw_level_str
+        fallback_level = str(where_level)
+
+    raw_pos = pos_arg if pos_arg is not None else pos_filter
+    raw_pos_str = str(raw_pos or "").strip()
+    effective_pos = None if raw_pos_str.lower() in ("", "all") else raw_pos_str
+
+    db.ensure_db_initialized(db_path)
+    conn = db._connect(db_path)
+    try:
+        actual_cols = db._get_table_columns(conn, "hsk_vocab")
+        if not actual_cols:
+            return [], 0
+
+        output_cols = _resolve_hsk_output_columns(actual_cols)
+        hanzi_col = db._resolve_column_name("hanzi", actual_cols)
+        def_col = db._resolve_column_name("definition", actual_cols) or db._resolve_column_name(
+            "meaning_id", actual_cols
+        )
+        level_col = db._resolve_column_name("level", actual_cols)
+        pos_col = db._resolve_column_name("part_of_speech", actual_cols)
+        pinyin_col = db._resolve_column_name("pinyin", actual_cols)
+        entry_col = db._resolve_column_name("entry", actual_cols)
+        homo_col = db._resolve_column_name("homograph", actual_cols)
+        level_label_col = db._resolve_column_name("level_label", actual_cols)
+        page_col = db._resolve_column_name("source_pdf_page", actual_cols)
+
+        fetch_cols = list(output_cols)
+        for col in (
+            hanzi_col,
+            def_col,
+            level_col,
+            pos_col,
+            pinyin_col,
+            entry_col,
+            homo_col,
+            level_label_col,
+            page_col,
+        ):
+            if col and col not in fetch_cols:
+                fetch_cols.append(col)
+        if not fetch_cols:
+            return [], 0
+
+        where_clauses, where_params, _ = _build_hsk_where(
+            actual_columns=actual_cols,
+            level=where_level,
+            pos=effective_pos,
+            table_alias="t",
+        )
+        if require_definition and def_col:
+            where_clauses.append(
+                f"TRIM(COALESCE(CAST(t.{db._quote_ident(def_col)} AS TEXT), '')) != ''"
+            )
+
+        where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+        cnt_row = conn.execute(
+            f"SELECT COUNT(*) AS cnt FROM {db._quote_ident('hsk_vocab')} AS t {where_sql}",
+            where_params,
+        ).fetchone()
+        slice_count = int(cnt_row["cnt"] or 0) if cnt_row else 0
+
+        safe_limit = max(1, int(limit))
+        select_sql = ", ".join(f"t.{db._quote_ident(c)}" for c in fetch_cols)
+        rows = conn.execute(
+            f"SELECT {select_sql} FROM {db._quote_ident('hsk_vocab')} AS t "
+            f"{where_sql} ORDER BY RANDOM() LIMIT ?",
+            [*where_params, max(safe_limit * 3, 40)],
+        ).fetchall()
+
+        results: List[Dict[str, Any]] = []
+        seen_hz = set(exclude_hanzi or set())
+        for r in rows:
+            hz = str(r[hanzi_col] or "").strip() if hanzi_col else ""
+            if not hz or hz in seen_hz:
+                continue
+            seen_hz.add(hz)
+            pinyin_val = str(r[pinyin_col] or "").strip() if pinyin_col else ""
+            pos_val = str(r[pos_col] or "").strip() if pos_col else ""
+            defn = str(r[def_col] or "").strip() if def_col else ""
+            lvl = (normalize_hsk_level(r[level_col]) if level_col else None) or fallback_level
+            entry_val = str(r[entry_col] or "").strip() if entry_col else ""
+            homo_val = _format_homograph_value(r[homo_col]) if homo_col else ""
+            lvl_label_val = str(r[level_label_col] or "").strip() if level_label_col else ""
+            page_val = parse_int(r[page_col]) if page_col else None
+
+            results.append(
+                strip_internal_fields(
+                    {
+                        "hanzi": hz,
+                        "pinyin": pinyin_val,
+                        "level": lvl,
+                        "part_of_speech": pos_val,
+                        "definition": defn,
+                        "entry": entry_val or hz,
+                        "homograph": homo_val,
+                        "level_label": lvl_label_val or lvl,
+                        "source_pdf_page": page_val,
+                        "is_multi_pos": is_multi_pos_tag(pos_val),
+                        "pinyin_variants": parse_pinyin_variants(pinyin_val),
+                    }
+                )
+            )
+            if len(results) >= safe_limit:
+                break
+        return results, slice_count
+    finally:
+        conn.close()
+
+
+def find_homograph_notes(
+    hanzi_list: Sequence[str],
+    db_path: Optional[Path] = None,
+) -> List[Dict[str, Any]]:
+    """Mendeteksi entri homograf (`会1`/`会2`) maupun kosakata lintas-level (`level_label` seperti `1（4）`)."""
+    if not hanzi_list:
+        return []
+    db.ensure_db_initialized(db_path)
+    conn = db._connect(db_path)
+    try:
+        actual_cols = db._get_table_columns(conn, "hsk_vocab")
+        hanzi_col = db._resolve_column_name("hanzi", actual_cols)
+        pinyin_col = db._resolve_column_name("pinyin", actual_cols)
+        def_col = db._resolve_column_name("definition", actual_cols) or db._resolve_column_name(
+            "meaning_id", actual_cols
+        )
+        entry_col = db._resolve_column_name("entry", actual_cols)
+        homo_col = db._resolve_column_name("homograph", actual_cols)
+        level_col = db._resolve_column_name("level", actual_cols)
+        level_label_col = db._resolve_column_name("level_label", actual_cols)
+        pos_col = db._resolve_column_name("part_of_speech", actual_cols)
+
+        if not hanzi_col or not pinyin_col:
+            return []
+
+        def _col_or_empty(col_name: Optional[str], alias: str) -> str:
+            return f"{db._quote_ident(col_name)} AS {alias}" if col_name else f"'' AS {alias}"
+
+        select_parts = [
+            _col_or_empty(pinyin_col, "pinyin"),
+            _col_or_empty(def_col, "defn"),
+            _col_or_empty(entry_col, "entry"),
+            (f"{db._quote_ident(homo_col)} AS homograph" if homo_col else "NULL AS homograph"),
+            _col_or_empty(level_col, "level"),
+            _col_or_empty(level_label_col, "level_label"),
+            _col_or_empty(pos_col, "part_of_speech"),
+        ]
+
+        notes: List[Dict[str, Any]] = []
+        seen: set[str] = set()
+        for raw_hz in hanzi_list:
+            hz = str(raw_hz or "").strip()
+            if not hz or hz in seen:
+                continue
+            seen.add(hz)
+            rows = conn.execute(
+                f"SELECT {', '.join(select_parts)} "
+                f"FROM {db._quote_ident('hsk_vocab')} "
+                f"WHERE TRIM(CAST({db._quote_ident(hanzi_col)} AS TEXT)) = ? "
+                f"ORDER BY rowid ASC",
+                (hz,),
+            ).fetchall()
+            if not rows:
+                continue
+
+            readings: List[str] = []
+            entries: List[str] = []
+            homograph_indices: List[str] = []
+            level_labels: List[str] = []
+            unique_levels: set[str] = set()
+            has_homograph_marker = False
+            has_cross_level_label = False
+
+            for r in rows:
+                entry_val = str(r["entry"] or "").strip() or hz
+                homo_val = _format_homograph_value(r["homograph"])
+                lvl_raw = normalize_hsk_level(r["level"]) or str(r["level"] or "").strip()
+                lvl_lbl = str(r["level_label"] or "").strip() or lvl_raw
+                pinyin_val = str(r["pinyin"] or "").strip()
+                pos_val = str(r["part_of_speech"] or "").strip()
+                defn_short = short_definition(r["defn"], 45)
+
+                if homo_val:
+                    has_homograph_marker = True
+                    if homo_val not in homograph_indices:
+                        homograph_indices.append(homo_val)
+                if entry_val not in entries:
+                    entries.append(entry_val)
+                if lvl_raw:
+                    unique_levels.add(lvl_raw)
+                if lvl_lbl and lvl_lbl not in level_labels:
+                    level_labels.append(lvl_lbl)
+                if lvl_lbl and (re.search(r"[（(]", lvl_lbl) or (lvl_raw and lvl_lbl != lvl_raw)):
+                    has_cross_level_label = True
+
+                if len(readings) < 6:
+                    entry_prefix = f"{entry_val} " if entry_val != hz else ""
+                    lvl_tag = f"[HSK {lvl_lbl}] " if lvl_lbl else ""
+                    pos_tag = f" [{pos_val}]" if pos_val else ""
+                    readings.append(f"{entry_prefix}{lvl_tag}{pinyin_val}{pos_tag} — {defn_short}".strip())
+
+            is_homograph = len(rows) > 1 or has_homograph_marker
+            is_cross_level = len(unique_levels) > 1 or has_cross_level_label
+            if not (is_homograph or is_cross_level):
+                continue
+
+            notes.append(
+                {
+                    "hanzi": hz,
+                    "entries_count": len(rows),
+                    "readings": readings,
+                    "entries": entries,
+                    "homograph_indices": homograph_indices,
+                    "level_labels": level_labels,
+                    "is_homograph": is_homograph,
+                    "is_cross_level": is_cross_level,
+                }
+            )
+        return notes
     finally:
         conn.close()
 

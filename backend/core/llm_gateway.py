@@ -317,10 +317,15 @@ def build_relay_query(
 
     prior_texts: List[str] = []
     priority_keys = (
+        "dish_name_zh",
         "dish_zh",
+        "dish_name_en",
         "dish_id",
+        "product_name_zh",
         "product_zh",
+        "product_name_id",
         "product_id",
+        "title_native",
         "title_zh",
         "title_en",
         "hanzi",

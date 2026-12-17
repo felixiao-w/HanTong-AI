@@ -1,14 +1,22 @@
 """Tool LangChain SQLite untuk Hanzi Stroke & Character Agent."""
 
 import json
+import math
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from langchain_core.tools import tool
 
 from backend.core import db
+from backend.core.domain_utils import (
+    as_bool,
+    parse_float,
+    parse_int,
+    strip_internal_fields,
+    to_pinyin,
+)
 
-SELECTED_COLUMNS = [
+HANZI_COLUMNS = [
     "character",
     "pinyin",
     "definition",
@@ -19,8 +27,43 @@ SELECTED_COLUMNS = [
     "structure_type",
     "etymology_type",
     "etymology_hint",
+    "semantic_component",
+    "phonetic_component",
     "stroke_order_summary",
+    "turning_stroke_count",
+    "total_stroke_length",
+    "is_polyphonic",
+    "unicode_block",
 ]
+
+SELECTED_COLUMNS = list(HANZI_COLUMNS)
+
+_STRUCTURE_ALIASES: Dict[str, str] = {
+    "left-right": "Kiri-Kanan",
+    "left_right": "Kiri-Kanan",
+    "left right": "Kiri-Kanan",
+    "kiri-kanan": "Kiri-Kanan",
+    "kiri kanan": "Kiri-Kanan",
+    "top-bottom": "Atas-Bawah",
+    "top_bottom": "Atas-Bawah",
+    "top bottom": "Atas-Bawah",
+    "atas-bawah": "Atas-Bawah",
+    "atas bawah": "Atas-Bawah",
+    "overlaid": "Tumpuk",
+    "tumpuk": "Tumpuk",
+    "unbreakable": "Atomik",
+    "atomik": "Atomik",
+    "dasar": "Atomik",
+    "full surround": "Keliling Penuh",
+    "full-surround": "Keliling Penuh",
+    "keliling penuh": "Keliling Penuh",
+    "upper-left": "Keliling Kiri-Atas",
+    "lower-left": "Keliling Kiri-Bawah",
+    "upper-right": "Keliling Kanan-Atas",
+    "surround above": "Keliling Atas",
+    "surround left": "Keliling Kiri",
+    "surround below": "Keliling Bawah",
+}
 
 _CJK_CHAR_RE = re.compile(
     r"[\u2e80-\u2eff\u2f00-\u2fdf\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]"
@@ -76,6 +119,16 @@ def extract_unique_cjk_chars(text: str) -> List[str]:
     return chars
 
 
+def _clean_text(value: Any) -> str:
+    """Membersihkan nilai teks opsional secara aman terhadap None maupun NaN."""
+    if value is None:
+        return ""
+    if isinstance(value, float) and math.isnan(value):
+        return ""
+    text = str(value).strip()
+    return "" if text.lower() in {"nan", "none", "null"} else text
+
+
 def normalize_etymology_type(value: Optional[str]) -> Optional[str]:
     """Menormalisasi istilah tipe etimologi (Indonesia/Inggris/Mandarin) ke nilai dataset."""
     if not value:
@@ -84,6 +137,131 @@ def normalize_etymology_type(value: Optional[str]) -> Optional[str]:
     if not cleaned:
         return None
     return _ETYMOLOGY_ALIASES.get(cleaned, cleaned)
+
+
+def normalize_structure_type(value: Optional[str]) -> Optional[str]:
+    """Menormalisasi istilah struktur geometri Hanzi (misal `'Left-Right'` -> `'Kiri-Kanan'`)."""
+    if not value:
+        return None
+    cleaned = re.sub(r"\s+", " ", str(value)).strip()
+    if not cleaned:
+        return None
+    return _STRUCTURE_ALIASES.get(cleaned.lower(), cleaned)
+
+
+def split_stroke_steps(stroke_order_summary: Any) -> List[Dict[str, Any]]:
+    """Memecah ringkasan urutan goresan menjadi array langkah bernomor yang rapi."""
+    raw = _clean_text(stroke_order_summary)
+    if not raw:
+        return []
+    parts = [p.strip() for p in re.split(r"\s*(?:→|->)\s*", raw) if p.strip()]
+    return [{"step": idx, "stroke": part} for idx, part in enumerate(parts, start=1)]
+
+
+def normalize_hanzi_card(record: Dict[str, Any], show_pinyin: bool = True) -> Dict[str, Any]:
+    """Menormalisasi baris `hanzi_strokes` lengkap dengan 6 kolom EDA + kompatibilitas dummy."""
+    char = _clean_text(record.get("character"))
+    pinyin_raw = _clean_text(record.get("pinyin")) or (to_pinyin(char) if char else "")
+    stroke_summary = _clean_text(
+        record.get("stroke_order_summary") or record.get("stroke_order")
+    )
+    definition = _clean_text(record.get("definition") or record.get("meaning_id"))
+    decomposition = _clean_text(record.get("decomposition") or record.get("components"))
+    etymology_hint = _clean_text(record.get("etymology_hint") or record.get("mnemonic"))
+    steps = split_stroke_steps(stroke_summary)
+    stroke_count = parse_int(record.get("stroke_count")) or len(steps)
+    turning_count = parse_int(record.get("turning_stroke_count"), default=0) or 0
+    total_len = parse_float(record.get("total_stroke_length"), default=0.0) or 0.0
+
+    return strip_internal_fields(
+        {
+            "character": char,
+            "pinyin": pinyin_raw if show_pinyin else "",
+            "pinyin_raw": pinyin_raw,
+            "definition": definition,
+            "radical": _clean_text(record.get("radical")),
+            "stroke_count": stroke_count,
+            "stroke_complexity": _clean_text(record.get("stroke_complexity")),
+            "decomposition": decomposition,
+            "structure_type": _clean_text(record.get("structure_type")),
+            "etymology_type": _clean_text(record.get("etymology_type")),
+            "etymology_hint": etymology_hint,
+            "stroke_order_summary": stroke_summary,
+            "stroke_steps": steps,
+            "semantic_component": _clean_text(record.get("semantic_component")),
+            "phonetic_component": _clean_text(record.get("phonetic_component")),
+            "turning_stroke_count": turning_count,
+            "total_stroke_length": round(total_len, 1),
+            "is_polyphonic": as_bool(record.get("is_polyphonic"), default=False),
+            "unicode_block": _clean_text(record.get("unicode_block")),
+        }
+    )
+
+
+def build_comparison_matrix(
+    cards: Sequence[Dict[str, Any]],
+    *,
+    ai_memory_tip: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Menyusun matriks pembeda deterministik untuk 2-4 karakter Hanzi mirip (lengkap Memory Decoder)."""
+    card_list = list(cards)
+    radicals = [f"{c['character']}: {c.get('radical') or '-'}" for c in card_list]
+    strokes = [f"{c['character']}: {c.get('stroke_count') or 0} goresan" for c in card_list]
+    structures = [
+        f"{c['character']}: {c.get('decomposition') or '-'} ({c.get('structure_type') or '-'})"
+        for c in card_list
+    ]
+    first_strokes = [
+        f"{c['character']}: {c['stroke_steps'][0]['stroke'] if c.get('stroke_steps') else '-'}"
+        for c in card_list
+    ]
+
+    has_components = any(
+        c.get("semantic_component") or c.get("phonetic_component") for c in card_list
+    )
+    component_diff = (
+        [
+            f"{c['character']}: makna {c.get('semantic_component') or '-'}, bunyi {c.get('phonetic_component') or '-'}"
+            for c in card_list
+        ]
+        if has_components
+        else []
+    )
+
+    key_differences: List[str] = []
+    if len({c.get("radical") for c in card_list}) > 1:
+        key_differences.append("Radikal berbeda: " + "; ".join(radicals))
+    if len({c.get("stroke_count") for c in card_list}) > 1:
+        key_differences.append("Jumlah goresan berbeda: " + "; ".join(strokes))
+    if len({c.get("decomposition") for c in card_list}) > 1:
+        key_differences.append("Struktur/komponen IDS berbeda: " + "; ".join(structures))
+    if component_diff:
+        key_differences.append("Komponen Makna & Bunyi: " + "; ".join(component_diff))
+    if not key_differences:
+        key_differences.append(
+            "Perhatikan posisi titik/komponen serta arti masing-masing karakter."
+        )
+
+    fallback_tip = (
+        f"Tips anti-tertukar ({''.join(c['character'] for c in card_list)}): "
+        + " | ".join(key_differences)
+    )
+    tip_text = (
+        str(ai_memory_tip).strip()
+        if ai_memory_tip and str(ai_memory_tip).strip()
+        else fallback_tip
+    )
+
+    return {
+        "characters": [c["character"] for c in card_list],
+        "radical_diff": radicals,
+        "stroke_count_diff": strokes,
+        "structure_ids_diff": structures,
+        "first_stroke_diff": first_strokes,
+        "component_diff": component_diff,
+        "key_differences": key_differences,
+        "ai_memory_tip": tip_text,
+    }
 
 
 def _is_generic_hanzi_query(text: str) -> bool:
@@ -117,8 +295,9 @@ def _build_hanzi_filters(
     if norm_ety:
         filters["etymology_type"] = norm_ety
 
-    if structure_type is not None and str(structure_type).strip():
-        filters["structure_type"] = str(structure_type).strip()
+    norm_struct = normalize_structure_type(structure_type)
+    if norm_struct:
+        filters["structure_type"] = norm_struct
     return filters
 
 

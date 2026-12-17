@@ -15,6 +15,9 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 
 from backend.core.llm_gateway import (
+    LLMConfigurationError,
+    LLMRateLimitError,
+    LLMServiceUnavailableError,
     build_relay_query,
     extract_text_content,
     get_llm,
@@ -24,9 +27,12 @@ from backend.core.llm_gateway import (
 from .prompts import BARGAINING_TASK, CONVERSATION_TASK, CORRECTION_TASK, SYSTEM_PROMPT
 from .tools import (
     CATEGORY_ALIASES,
+    audit_product_trust,
+    check_not_in_catalog,
     get_product_stats,
     load_rows,
     match_catalog,
+    numbers_are_grounded,
     query_products,
 )
 
@@ -68,7 +74,6 @@ SHOPPING_PHRASES = (
 
 _CJK = r"[一-鿿]"
 _ID_RE = re.compile(r"ALI\s?(\d{4})", re.IGNORECASE)
-_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 
 _PINYIN_OFF = re.compile(r"(?:tanpa|jangan (?:pakai|tampilkan)|hilangkan|matikan|no|without|hide)\s+pinyin|不要拼音|不用拼音", re.I)
 _PINYIN_ON = re.compile(r"(?:pakai|dengan|tampilkan|sertakan|nyalakan|with|show)\s+pinyin|要拼音|加拼音", re.I)
@@ -286,8 +291,8 @@ def _search(state: ShoppingState) -> Dict[str, Any]:
         filters = _parse_filters(message)
         filters_requested = bool(filters)
         if not state["types"]:
-            # Tanpa jenis produk yang dikenali, jangan menampilkan barang lain sebagai pengganti.
-            if _has_unknown_item(message, state["category"]):
+            # Tanpa jenis produk yang dikenali (atau barang eksplisit di NOT_IN_CATALOG), jangan menampilkan pengganti.
+            if check_not_in_catalog(message) or _has_unknown_item(message, state["category"]):
                 return _not_found(state)
             if not state["category"] and not filters_requested:
                 return _help(state)
@@ -334,11 +339,27 @@ def _compare(state: ShoppingState) -> Dict[str, Any]:
         records = result["records"]
         basis = ""
     elif len(state["types"]) >= 2:
-        records = [query_products(product_types=[t], in_stock_only=True, limit=1)["records"][0] for t in state["types"][:3]]
+        records = []
+        for t in state["types"][:3]:
+            matched = query_products(product_types=[t], in_stock_only=True, limit=1).get("records") or []
+            if matched:
+                records.append(matched[0])
+        if not records:
+            return _reply(
+                "Saat ini belum ada produk dengan stok tersedia (In Stock) untuk dibandingkan pada jenis produk tersebut."
+            )
         basis = "Dipilih satu produk berrating tertinggi (stok tersedia) dari tiap jenis."
     elif state["types"] or state["category"]:
-        records = query_products(product_types=state["types"] or None, category=state["category"],
-                                 in_stock_only=True, limit=3)["records"]
+        records = query_products(
+            product_types=state["types"] or None,
+            category=state["category"],
+            in_stock_only=True,
+            limit=3,
+        ).get("records") or []
+        if not records:
+            return _reply(
+                "Saat ini belum ada produk dengan stok tersedia (In Stock) untuk dibandingkan pada kategori tersebut."
+            )
         basis = "Dibandingkan tiga produk berrating tertinggi (stok tersedia)."
     else:
         return _reply("Sebutkan minimal dua produk yang ada di database, misalnya: *bandingkan ALI0001 dan ALI0501*.")
@@ -403,7 +424,11 @@ def _vocabulary(state: ShoppingState) -> Dict[str, Any]:
             if re.search(r"belanja|shopping|menawar|购物", state["message"], re.I):
                 return _reply(f"### Kosakata Belanja\n\n{phrases}\n\n_Frasa umum, bukan data produk._")
             return _not_found(state)
-        records = [query_products(product_types=[t], limit=1)["records"][0] for t in types]
+        records = []
+        for t in types:
+            matched = query_products(product_types=[t], limit=1).get("records") or []
+            if matched:
+                records.append(matched[0])
     if not records:
         return _not_found(state)
 
@@ -429,10 +454,13 @@ def _ask_llm(task: str, state: ShoppingState, data: str) -> Dict[str, Any]:
     transcript = "\n".join(f"{h.get('role')}: {str(h.get('content', ''))[:300]}" for h in history)
     prompt = (f"{task}\n\n{data}\n\nRIWAYAT:\n{transcript or '-'}\n\n"
               f"PESAN PENGGUNA:\n{state['message']}")
-    answer = invoke_with_retry(
-        get_llm(temperature=0.3),
-        [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)],
-    )
+    try:
+        answer = invoke_with_retry(
+            get_llm(temperature=0.3),
+            [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)],
+        )
+    except (LLMRateLimitError, LLMServiceUnavailableError, LLMConfigurationError):
+        raise
     text = extract_text_content(getattr(answer, "content", ""))
     try:
         parsed = json.loads(text[text.index("{"): text.rindex("}") + 1])
@@ -441,13 +469,7 @@ def _ask_llm(task: str, state: ShoppingState, data: str) -> Dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def _numbers_are_grounded(payload: Any, allowed_text: str) -> bool:
-    """Tolak keluaran LLM yang memuat angka di luar data produk, input pengguna, atau keputusan sistem."""
-    output = json.dumps(payload, ensure_ascii=False)
-    if re.search(r"[一二三四五六七八九十百千两零]+\s*(?:元|块|折)|\brp\b|rupiah|\$|免费|包邮|保修", output, re.I):
-        return False
-    allowed = {float(n) for n in _NUMBER_RE.findall(allowed_text)}
-    return all(float(n) in allowed or (float(n) <= 5 and "." not in n) for n in _NUMBER_RE.findall(output))
+_numbers_are_grounded = numbers_are_grounded
 
 
 def _line(item: Any, show_pinyin: bool) -> Optional[str]:
@@ -639,7 +661,10 @@ def run(
     context: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Menjalankan Mandarin Shopping Assistant Agent."""
-    state = _GRAPH.invoke({"message": message or "", "history": history or [], "context": context})
+    try:
+        state = _GRAPH.invoke({"message": message or "", "history": history or [], "context": context})
+    except (LLMRateLimitError, LLMServiceUnavailableError, LLMConfigurationError):
+        raise
     return {
         "agent": AGENT_NAME,
         "content": state["content"],
