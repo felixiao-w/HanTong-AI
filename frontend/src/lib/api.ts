@@ -4,36 +4,68 @@ import type {
   AuthResponse,
   ChatRequest,
   ChatResponse,
-  CulinaryDecideRequest,
-  CulinaryDecideResponse,
+  CulinaryDecideRequest as BaseCulinaryDecideRequest,
+  CulinaryDecideResponse as BaseCulinaryDecideResponse,
+  CulinaryDishItem as BaseCulinaryDishItem,
+  CulinaryRestriction as BaseCulinaryRestriction,
+  CulinarySituation,
+  CulinaryTaste,
   DetailResponse,
-  DramaRecommendRequest,
-  DramaRecommendResponse,
-  HanziAnalyzeRequest,
-  HanziAnalyzeResponse,
+  DramaItem as BaseDramaItem,
+  DramaRecommendRequest as BaseDramaRecommendRequest,
+  DramaRecommendResponse as BaseDramaRecommendResponse,
+  DramaTimeBudget,
+  HanziAnalyzeRequest as BaseHanziAnalyzeRequest,
+  HanziAnalyzeResponse as BaseHanziAnalyzeResponse,
+  HanziCardItem as BaseHanziCardItem,
+  HanziComparisonMatrix as BaseHanziComparisonMatrix,
+  HanziMode,
+  HanziStrokeStep,
   HealthResponse,
-  HskEvaluateRequest,
-  HskEvaluateResponse,
+  HskAnswerItem as BaseHskAnswerItem,
+  HskAttemptRecord,
+  HskEvaluateRequest as BaseHskEvaluateRequest,
+  HskEvaluateResponse as BaseHskEvaluateResponse,
+  HskHomographNote as BaseHskHomographNote,
+  HskLevel,
+  HskMode,
+  HskPosFilter,
   HskProgressResponse,
+  HskProgressStats,
+  HskQuestionItem as BaseHskQuestionItem,
+  HskQuestionType,
+  HskSessionMeta,
   HskSessionRequest,
-  HskSessionResponse,
+  HskSessionResponse as BaseHskSessionResponse,
+  HskWeaknessSummary as BaseHskWeaknessSummary,
+  HskWeakWordRecord,
   LoginRequest,
   RegisterRequest,
-  SentenceTranslateRequest,
-  SentenceTranslateResponse,
+  SentenceAudience,
+  SentenceCorpusExample as BaseSentenceCorpusExample,
+  SentenceDirection,
+  SentenceGrammarItem,
+  SentenceTranslateRequest as BaseSentenceTranslateRequest,
+  SentenceTranslateResponse as BaseSentenceTranslateResponse,
   SessionCreateRequest,
   SessionItem,
   SessionListResponse,
   SessionMessagesResponse,
   SessionRenameRequest,
   ShoppingAdviseRequest,
-  ShoppingAdviseResponse,
+  ShoppingAdviseResponse as BaseShoppingAdviseResponse,
+  ShoppingAuditBadge,
+  ShoppingMode,
+  ShoppingPriority,
+  ShoppingProductItem as BaseShoppingProductItem,
   UserPublic,
 } from "@/types/api";
 
-export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"
-).replace(/\/$/, "");
+const RAW_NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL;
+export const API_BASE_URL =
+  RAW_NEXT_PUBLIC_API_URL !== undefined
+    ? RAW_NEXT_PUBLIC_API_URL.trim().replace(/\/$/, "")
+    : "http://127.0.0.1:8000";
 
 const LEGACY_TOKEN_STORAGE_KEY = "hantong_token";
 
@@ -60,12 +92,23 @@ if (typeof window !== "undefined") {
 }
 
 function resolveApiBaseUrl(): string {
+  if (!API_BASE_URL) {
+    return "";
+  }
   if (typeof window === "undefined") {
     return API_BASE_URL;
   }
+  const pageHost = window.location.hostname;
+  if (
+    RAW_NEXT_PUBLIC_API_URL === undefined &&
+    pageHost !== "localhost" &&
+    pageHost !== "127.0.0.1" &&
+    pageHost !== "::1"
+  ) {
+    return "";
+  }
   try {
     const apiUrl = new URL(API_BASE_URL);
-    const pageHost = window.location.hostname;
     const isLoopbackPair =
       (pageHost === "localhost" && apiUrl.hostname === "127.0.0.1") ||
       (pageHost === "127.0.0.1" && apiUrl.hostname === "localhost");
@@ -138,9 +181,18 @@ const FIELD_LABELS: Record<string, string> = {
   level: "Level HSK",
   question_count: "Jumlah soal",
   characters: "Karakter Hanzi",
+  structure_type: "Struktur karakter",
+  category: "Situasi kalimat",
   text: "Teks kalimat",
   max_budget: "Budget maksimal",
   min_rating: "Rating minimal",
+  min_votes: "Minimal voter",
+  genres: "Genre",
+  avoid_genres: "Genre yang dihindari",
+  restrictions: "Pantangan makanan",
+  main_ingredient: "Bahan utama",
+  keyword: "Kata kunci",
+  priority: "Prioritas belanja",
 };
 
 function formatFastApiValidationErrors(items: ValidationErrorItem[]): string {
@@ -403,6 +455,70 @@ export function sendChatMessage(payload: ChatRequest): Promise<ChatResponse> {
 // 6-Module Interactive Studio API Functions
 // ---------------------------------------------------------------------------
 
+export type {
+  HskAttemptRecord,
+  HskLevel,
+  HskMode,
+  HskPosFilter,
+  HskProgressResponse,
+  HskProgressStats,
+  HskQuestionType,
+  HskSessionMeta,
+  HskSessionRequest,
+  HskWeakWordRecord,
+};
+
+export interface HskQuestionItem extends BaseHskQuestionItem {
+  entry?: string;
+  homograph?: string;
+  level_label?: string;
+  is_multi_pos?: boolean;
+  pinyin_variants?: string[];
+  source_pdf_page?: number | string | null;
+}
+
+export type HskQuestion = HskQuestionItem;
+
+export interface HskSessionResponse
+  extends Omit<BaseHskSessionResponse, "questions"> {
+  questions: HskQuestionItem[];
+}
+
+export interface HskAnswerItem extends BaseHskAnswerItem {
+  entry?: string;
+  homograph?: string;
+  level_label?: string;
+  is_multi_pos?: boolean;
+  pinyin_variants?: string[];
+  source_pdf_page?: number | string | null;
+}
+
+export type HskReviewItem = HskAnswerItem;
+
+export interface HskEvaluateRequest
+  extends Omit<BaseHskEvaluateRequest, "answers"> {
+  answers: HskAnswerItem[];
+}
+
+export interface HskHomographNote extends BaseHskHomographNote {
+  entries?: string[];
+  homograph_indices?: string[];
+  level_labels?: string[];
+  is_homograph?: boolean;
+  is_cross_level?: boolean;
+}
+
+export interface HskWeaknessSummary
+  extends Omit<BaseHskWeaknessSummary, "homograph_notes"> {
+  homograph_notes: HskHomographNote[];
+}
+
+export interface HskEvaluateResponse
+  extends Omit<BaseHskEvaluateResponse, "wrong_items" | "weakness_summary"> {
+  wrong_items: HskAnswerItem[];
+  weakness_summary: HskWeaknessSummary;
+}
+
 export function createHskSession(payload: HskSessionRequest): Promise<HskSessionResponse> {
   return requestJson<HskSessionResponse>(
     "/api/v1/studio/hsk/session",
@@ -436,64 +552,334 @@ export function getHskProgress(
   );
 }
 
+export type { HanziMode, HanziStrokeStep };
+
+export interface HanziAnalyzeRequest extends BaseHanziAnalyzeRequest {
+  structure_type?: string | null;
+}
+
+export interface HanziCardItem extends BaseHanziCardItem {
+  semantic_component?: string;
+  phonetic_component?: string;
+  turning_stroke_count?: number;
+  total_stroke_length?: number;
+  is_polyphonic?: boolean;
+  unicode_block?: string;
+}
+
+export type HanziCard = HanziCardItem;
+
+export interface HanziComparisonMatrix extends BaseHanziComparisonMatrix {
+  component_diff?: string[];
+}
+
+export interface HanziAnalyzeResponse
+  extends Omit<BaseHanziAnalyzeResponse, "items" | "comparison_matrix"> {
+  items: HanziCardItem[];
+  comparison_matrix: HanziComparisonMatrix | null;
+}
+
 export function analyzeHanziStudio(payload: HanziAnalyzeRequest): Promise<HanziAnalyzeResponse> {
+  const sanitizedPayload: HanziAnalyzeRequest = { ...payload };
+  const rawStructure =
+    typeof sanitizedPayload.structure_type === "string"
+      ? sanitizedPayload.structure_type.trim()
+      : "";
+  if (rawStructure && rawStructure.toLowerCase() !== "all") {
+    sanitizedPayload.structure_type = rawStructure;
+  } else {
+    delete sanitizedPayload.structure_type;
+  }
+
   return requestJson<HanziAnalyzeResponse>(
     "/api/v1/studio/hanzi/analyze",
     {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify(sanitizedPayload),
     },
     true
   );
+}
+
+export type { SentenceAudience, SentenceDirection, SentenceGrammarItem };
+
+export interface SentenceTranslateRequest extends BaseSentenceTranslateRequest {
+  category?: string | null;
+}
+
+export interface SentenceCorpusExample extends BaseSentenceCorpusExample {
+  sentence_id?: string;
+  categories?: string[];
+  script_type?: "simplified" | "traditional" | "mixed" | "neutral" | string;
+  has_meaningful_grammar?: boolean;
+}
+
+export interface SentenceTranslateResponse
+  extends Omit<BaseSentenceTranslateResponse, "corpus_examples"> {
+  corpus_examples: SentenceCorpusExample[];
+  relaxed_notice?: string | null;
 }
 
 export function translateSentenceStudio(
   payload: SentenceTranslateRequest
 ): Promise<SentenceTranslateResponse> {
+  const sanitizedPayload: SentenceTranslateRequest = { ...payload };
+  const rawCategory =
+    typeof sanitizedPayload.category === "string"
+      ? sanitizedPayload.category.trim()
+      : "";
+  if (rawCategory && rawCategory.toLowerCase() !== "all") {
+    sanitizedPayload.category = rawCategory;
+  } else {
+    delete sanitizedPayload.category;
+  }
+
   return requestJson<SentenceTranslateResponse>(
     "/api/v1/studio/sentence/translate",
     {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify(sanitizedPayload),
     },
     true
   );
+}
+
+export type { DramaTimeBudget };
+
+export interface DramaRecommendRequest extends BaseDramaRecommendRequest {
+  genres?: string[];
+  avoid_genres?: string[];
+  min_votes?: number | null;
+}
+
+export interface DramaItem extends BaseDramaItem {
+  content_type?: string;
+  mdl_votes?: number;
+  rating_avg?: number | null;
+  duration_min?: number | null;
+  total_runtime_min?: number | null;
+  main_cast?: string | string[];
+  tags?: string | string[];
+  status?: string;
+  url?: string | null;
+}
+
+export type DramaCard = DramaItem;
+
+export interface DramaRecommendResponse
+  extends Omit<BaseDramaRecommendResponse, "items"> {
+  items: DramaItem[];
 }
 
 export function recommendDramasStudio(
   payload: DramaRecommendRequest
 ): Promise<DramaRecommendResponse> {
+  const sanitizedPayload: DramaRecommendRequest = { ...payload };
+
+  if (Array.isArray(sanitizedPayload.genres)) {
+    const seenGenres = new Set<string>();
+    const cleanedGenres: string[] = [];
+    for (const rawGenre of sanitizedPayload.genres) {
+      const trimmed = typeof rawGenre === "string" ? rawGenre.trim() : "";
+      const key = trimmed.toLowerCase();
+      if (trimmed && !seenGenres.has(key)) {
+        seenGenres.add(key);
+        cleanedGenres.push(trimmed);
+      }
+    }
+    if (cleanedGenres.length > 0) {
+      sanitizedPayload.genres = cleanedGenres;
+      sanitizedPayload.genre =
+        cleanedGenres.length === 1 ? cleanedGenres[0] : null;
+    } else {
+      delete sanitizedPayload.genres;
+    }
+  } else {
+    delete sanitizedPayload.genres;
+  }
+
+  if (Array.isArray(sanitizedPayload.avoid_genres)) {
+    const seen = new Set<string>();
+    const cleanedAvoid: string[] = [];
+    for (const rawItem of sanitizedPayload.avoid_genres) {
+      const trimmed = typeof rawItem === "string" ? rawItem.trim() : "";
+      const key = trimmed.toLowerCase();
+      if (trimmed && !seen.has(key)) {
+        seen.add(key);
+        cleanedAvoid.push(trimmed);
+      }
+    }
+    if (cleanedAvoid.length > 0) {
+      sanitizedPayload.avoid_genres = cleanedAvoid;
+    } else {
+      delete sanitizedPayload.avoid_genres;
+    }
+  } else {
+    delete sanitizedPayload.avoid_genres;
+  }
+
+  const rawVotes = sanitizedPayload.min_votes;
+  if (typeof rawVotes === "number" && Number.isFinite(rawVotes) && rawVotes > 0) {
+    sanitizedPayload.min_votes = Math.floor(rawVotes);
+  } else {
+    delete sanitizedPayload.min_votes;
+  }
+
   return requestJson<DramaRecommendResponse>(
     "/api/v1/studio/drama/recommend",
     {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify(sanitizedPayload),
     },
     true
   );
 }
 
+export type { CulinarySituation, CulinaryTaste };
+
+export type CulinaryRestriction = BaseCulinaryRestriction | "no_alcohol";
+
+export interface CulinaryDecideRequest
+  extends Omit<BaseCulinaryDecideRequest, "restrictions"> {
+  restrictions: CulinaryRestriction[];
+}
+
+export interface CulinaryDishItem extends BaseCulinaryDishItem {
+  contains_pork?: boolean;
+  contains_alcohol?: boolean;
+  cooking_method?: string;
+  prep_time_min?: number | null;
+  not_suitable_for?: string;
+  suitable_for?: string;
+  nutrition_highlights?: string;
+  price_cny_sim?: number | null;
+}
+
+export type CulinaryDishCard = CulinaryDishItem;
+
+export interface CulinaryDecideResponse
+  extends Omit<
+    BaseCulinaryDecideResponse,
+    "restrictions" | "primary_dish" | "companion_dish" | "items"
+  > {
+  restrictions: CulinaryRestriction[];
+  primary_dish: CulinaryDishItem | null;
+  companion_dish: CulinaryDishItem | null;
+  items: CulinaryDishItem[];
+}
+
+const VALID_CULINARY_RESTRICTIONS = new Set<CulinaryRestriction>([
+  "no_pork",
+  "no_alcohol",
+  "no_seafood",
+  "not_spicy",
+  "vegetarian",
+]);
+
 export function decideCulinaryStudio(
   payload: CulinaryDecideRequest
 ): Promise<CulinaryDecideResponse> {
+  const seen = new Set<CulinaryRestriction>();
+  const cleanedRestrictions: CulinaryRestriction[] = [];
+  for (const raw of Array.isArray(payload.restrictions) ? payload.restrictions : []) {
+    const norm = (typeof raw === "string" ? raw : "")
+      .trim()
+      .toLowerCase() as CulinaryRestriction;
+    if (VALID_CULINARY_RESTRICTIONS.has(norm) && !seen.has(norm)) {
+      seen.add(norm);
+      cleanedRestrictions.push(norm);
+    }
+  }
+
+  const sanitizedMain =
+    typeof payload.main_ingredient === "string"
+      ? payload.main_ingredient.trim() || null
+      : null;
+
+  const sanitizedPayload: CulinaryDecideRequest = {
+    ...payload,
+    restrictions: cleanedRestrictions,
+    main_ingredient: sanitizedMain,
+  };
+
   return requestJson<CulinaryDecideResponse>(
     "/api/v1/studio/culinary/decide",
     {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify(sanitizedPayload),
     },
     true
   );
+}
+
+export type {
+  ShoppingAdviseRequest,
+  ShoppingAuditBadge,
+  ShoppingMode,
+  ShoppingPriority,
+};
+
+export interface ShoppingProductItem extends BaseShoppingProductItem {
+  product_id?: string;
+  product_name?: string;
+  product_name_zh?: string;
+  product_name_id?: string;
+  pinyin?: string;
+  subcategory?: string;
+  store_name?: string;
+  stock_status?: string;
+  sales_volume?: number | null;
+  specifications?: string;
+  product_description?: string;
+  price_cny?: number;
+  original_price_cny?: number | null;
+  discount_price_cny?: number;
+  discount_pct?: number | null;
+  rating_5?: number | null;
+}
+
+export type ShoppingItem = ShoppingProductItem;
+
+export interface ShoppingAdviseResponse
+  extends Omit<
+    BaseShoppingAdviseResponse,
+    "winner" | "alternatives" | "items"
+  > {
+  winner: ShoppingProductItem | null;
+  alternatives: ShoppingProductItem[];
+  items: ShoppingProductItem[];
+  not_in_catalog_term?: string | null;
 }
 
 export function adviseShoppingStudio(
   payload: ShoppingAdviseRequest
 ): Promise<ShoppingAdviseResponse> {
+  const rawBudget = Number(payload.max_budget);
+  if (!Number.isFinite(rawBudget) || rawBudget <= 0) {
+    return Promise.reject(
+      new ApiError(422, "Masukkan total budget maksimal lebih besar dari 0.")
+    );
+  }
+
+  const rawCategory =
+    typeof payload.category === "string" ? payload.category.trim() : "";
+  const cleanCategory =
+    rawCategory && rawCategory.toLowerCase() !== "all" ? rawCategory : null;
+  const cleanKeyword =
+    typeof payload.keyword === "string" ? payload.keyword.trim() || null : null;
+
+  const sanitizedPayload: ShoppingAdviseRequest = {
+    ...payload,
+    max_budget: rawBudget,
+    category: cleanCategory,
+    keyword: cleanKeyword,
+  };
+
   return requestJson<ShoppingAdviseResponse>(
     "/api/v1/studio/shopping/advise",
     {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify(sanitizedPayload),
     },
     true
   );
@@ -509,6 +895,15 @@ export interface AssistantStarterItem {
   kind: "module" | "cross_module";
 }
 
+export interface SentenceStudioHandoffPayload {
+  source_text?: string;
+  text?: string;
+  direction?: SentenceDirection;
+  audience?: SentenceAudience;
+  category?: string | null;
+  result?: SentenceTranslateResponse | null;
+}
+
 export interface AssistantActionHandoff {
   type:
     | "launch_hsk_quiz"
@@ -517,7 +912,14 @@ export interface AssistantActionHandoff {
     | "open_drama_finder"
     | "open_culinary_decider"
     | "open_shopping_advisor";
-  target_tab: "hsk" | "hanzi" | "sentence" | "drama" | "culinary" | "shopping";
+  target_tab:
+    | "hsk"
+    | "hanzi"
+    | "sentence"
+    | "translator"
+    | "drama"
+    | "culinary"
+    | "shopping";
   label: string;
   payload: Record<string, unknown>;
 }

@@ -41,6 +41,175 @@ export function extractCjkOnly(text: string): string {
   return matches ? matches.join("") : "";
 }
 
+const INLINE_MARKDOWN_PATTERN =
+  /(\*\*([^*\n]+)\*\*|__([^_\n]+)__|`([^`\n]+)`|\*(?!\s)([^*\n]+?)(?<!\s)\*)/g;
+
+function renderInlineMarkdownTokens(raw: string, keyPrefix: string): ReactNode[] {
+  if (!raw) {
+    return [];
+  }
+  const nodes: ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null = null;
+  let tokenIdx = 0;
+  INLINE_MARKDOWN_PATTERN.lastIndex = 0;
+
+  while ((match = INLINE_MARKDOWN_PATTERN.exec(raw)) !== null) {
+    if (match.index > lastIndex) {
+      const plain = raw.slice(lastIndex, match.index).replace(/\*\*/g, "");
+      if (plain) {
+        nodes.push(plain);
+      }
+    }
+
+    if (match[2] !== undefined || match[3] !== undefined) {
+      const inner = (match[2] ?? match[3] ?? "").replace(/\*\*/g, "");
+      nodes.push(
+        <strong
+          key={`${keyPrefix}-b-${tokenIdx}`}
+          className="font-semibold text-[var(--text-primary)]"
+        >
+          {inner}
+        </strong>
+      );
+    } else if (match[4] !== undefined) {
+      const inner = match[4].replace(/\*\*/g, "");
+      nodes.push(
+        <span
+          key={`${keyPrefix}-c-${tokenIdx}`}
+          className="font-medium text-[var(--text-primary)]"
+        >
+          {inner}
+        </span>
+      );
+    } else if (match[5] !== undefined) {
+      const inner = match[5].replace(/\*\*/g, "");
+      nodes.push(
+        <em key={`${keyPrefix}-i-${tokenIdx}`} className="italic">
+          {inner}
+        </em>
+      );
+    }
+
+    lastIndex = match.index + match[0].length;
+    tokenIdx += 1;
+  }
+
+  if (lastIndex < raw.length) {
+    const tail = raw.slice(lastIndex).replace(/\*\*/g, "");
+    if (tail) {
+      nodes.push(tail);
+    }
+  }
+
+  return nodes;
+}
+
+export function FormattedAiText({
+  text,
+  className = "",
+}: {
+  text: string;
+  className?: string;
+}) {
+  if (!text || !text.trim()) {
+    return null;
+  }
+
+  const normalized = text.replace(/\r\n?/g, "\n").trim();
+  const blocks = normalized
+    .split(/\n\s*\n+/)
+    .map((block) => block.trim())
+    .filter(Boolean);
+
+  const renderedBlocks: ReactNode[] = [];
+
+  blocks.forEach((block, blockIdx) => {
+    const lines = block
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    let lineIdx = 0;
+    let groupIdx = 0;
+
+    while (lineIdx < lines.length) {
+      const current = lines[lineIdx];
+
+      if (/^\d+\.\s+/.test(current)) {
+        const items: string[] = [];
+        while (lineIdx < lines.length && /^\d+\.\s+/.test(lines[lineIdx])) {
+          items.push(lines[lineIdx].replace(/^\d+\.\s+/, ""));
+          lineIdx += 1;
+        }
+        renderedBlocks.push(
+          <ol
+            key={`b-${blockIdx}-ol-${groupIdx}`}
+            className="list-decimal space-y-1.5 pl-5 marker:text-[var(--text-muted)]"
+          >
+            {items.map((itemText, itemIdx) => (
+              <li key={`b-${blockIdx}-ol-${groupIdx}-${itemIdx}`}>
+                {renderInlineMarkdownTokens(
+                  itemText,
+                  `b-${blockIdx}-ol-${groupIdx}-${itemIdx}`
+                )}
+              </li>
+            ))}
+          </ol>
+        );
+      } else if (/^[-*•]\s+/.test(current)) {
+        const items: string[] = [];
+        while (lineIdx < lines.length && /^[-*•]\s+/.test(lines[lineIdx])) {
+          items.push(lines[lineIdx].replace(/^[-*•]\s+/, ""));
+          lineIdx += 1;
+        }
+        renderedBlocks.push(
+          <ul
+            key={`b-${blockIdx}-ul-${groupIdx}`}
+            className="list-disc space-y-1.5 pl-5 marker:text-[var(--text-muted)]"
+          >
+            {items.map((itemText, itemIdx) => (
+              <li key={`b-${blockIdx}-ul-${groupIdx}-${itemIdx}`}>
+                {renderInlineMarkdownTokens(
+                  itemText,
+                  `b-${blockIdx}-ul-${groupIdx}-${itemIdx}`
+                )}
+              </li>
+            ))}
+          </ul>
+        );
+      } else {
+        const paraLines: string[] = [];
+        while (
+          lineIdx < lines.length &&
+          !/^\d+\.\s+/.test(lines[lineIdx]) &&
+          !/^[-*•]\s+/.test(lines[lineIdx])
+        ) {
+          paraLines.push(lines[lineIdx]);
+          lineIdx += 1;
+        }
+        renderedBlocks.push(
+          <p key={`b-${blockIdx}-p-${groupIdx}`}>
+            {paraLines.map((pLine, pIdx) => (
+              <span key={`b-${blockIdx}-p-${groupIdx}-${pIdx}`}>
+                {pIdx > 0 && <br />}
+                {renderInlineMarkdownTokens(
+                  pLine,
+                  `b-${blockIdx}-p-${groupIdx}-${pIdx}`
+                )}
+              </span>
+            ))}
+          </p>
+        );
+      }
+
+      groupIdx += 1;
+    }
+  });
+
+  return <div className={`space-y-2 ${className}`.trim()}>{renderedBlocks}</div>;
+}
+
 function formatRelativeTimeId(iso?: string): string {
   if (!iso) {
     return "";
@@ -182,11 +351,13 @@ export function StudioErrorBanner({ message, onDismiss }: StudioErrorBannerProps
         initial={{ opacity: 0, y: -6 }}
         animate={{ opacity: 1, y: 0 }}
         transition={MODULE_TRANSITION}
-        className="rounded-2xl border border-[var(--warn-border)] bg-[var(--warn-bg)] p-5 text-[var(--warn-text)]"
+        className="hsk-glass-liquid rounded-2xl px-4 py-3 text-sm leading-relaxed"
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="relative z-10 flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <ShieldIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]" />
+            <span className="hsk-clear-tile inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[var(--warn-text)]">
+              <ShieldIcon className="h-4 w-4" />
+            </span>
             <div className="space-y-1.5 text-sm leading-relaxed">
               <p className="font-semibold text-[var(--text-primary)]">
                 Di Luar Cakupan Modul
@@ -202,7 +373,7 @@ export function StudioErrorBanner({ message, onDismiss }: StudioErrorBannerProps
             <button
               type="button"
               onClick={onDismiss}
-              className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
+              className="hsk-clear-tile inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
               aria-label="Tutup peringatan"
             >
               <XIcon className="h-4 w-4" />
@@ -219,24 +390,63 @@ export function StudioErrorBanner({ message, onDismiss }: StudioErrorBannerProps
       initial={{ opacity: 0, y: -6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={MODULE_TRANSITION}
-      className="flex items-start justify-between gap-3 rounded-2xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-5 text-sm leading-relaxed text-[var(--danger-text)]"
+      className="hsk-glass-liquid rounded-2xl px-4 py-3 text-sm leading-relaxed"
     >
-      <div className="flex items-start gap-3">
-        <AlertTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" />
-        <span>{message}</span>
+      <div className="relative z-10 flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <span className="hsk-clear-tile inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[var(--danger-text)]">
+            <AlertTriangleIcon className="h-4 w-4" />
+          </span>
+          <span className="pt-1 font-medium text-[var(--danger-text)]">
+            {message}
+          </span>
+        </div>
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="hsk-clear-tile inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
+            aria-label="Tutup error"
+          >
+            <XIcon className="h-4 w-4" />
+          </button>
+        )}
       </div>
-      {onDismiss && (
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="rounded-lg p-1.5 opacity-75 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
-          aria-label="Tutup error"
-        >
-          <XIcon className="h-4 w-4" />
-        </button>
-      )}
     </motion.div>
   );
+}
+
+const TIME_BUDGET_HUMAN_LABELS: Record<string, string> = {
+  movie: "durasi film",
+  short_series: "serial singkat",
+  marathon: "serial maraton",
+};
+
+function humanizeRelaxedNotice(raw: string): string {
+  return raw
+    .replace(
+      /\bmin_rating\s*>=\s*([0-9]+(?:\.[0-9]+)?)/gi,
+      "rating minimal $1"
+    )
+    .replace(/\bmin_votes\s*>=\s*(\d+)/gi, (_match, digits: string) => {
+      const parsed = Number(digits);
+      return Number.isFinite(parsed)
+        ? `minimal ${parsed.toLocaleString("id-ID")} voter`
+        : `minimal ${digits} voter`;
+    })
+    .replace(/\bmin_year\s*>=\s*(\d{4})/gi, "tahun rilis minimal $1")
+    .replace(/\bavoid_genres\s*=\s*([^,;)]+)/gi, (_match, value: string) => {
+      return `hindari genre ${value.trim().replace(/^['"]|['"]$/g, "")}`;
+    })
+    .replace(
+      /\btime_budget\s*=\s*['"]?(movie|short_series|marathon)['"]?/gi,
+      (_match, key: string) =>
+        TIME_BUDGET_HUMAN_LABELS[key.toLowerCase()] ?? key
+    )
+    .replace(/\bstatus\s*=\s*['"]?airing['"]?/gi, "status masih tayang")
+    .replace(/\bregion\s*=\s*['"]?([^'",;)]+)['"]?/gi, "wilayah $1")
+    .replace(/\bgenre\s*=\s*['"]([^'"]+)['"]/gi, "genre $1")
+    .replace(/\btaste\s*=\s*['"]([^'"]+)['"]/gi, "rasa $1");
 }
 
 export function RelaxedNoticeBanner({
@@ -248,17 +458,25 @@ export function RelaxedNoticeBanner({
     return null;
   }
 
+  const displayNotice = humanizeRelaxedNotice(notice);
+
   return (
     <motion.div
       initial={{ opacity: 0, y: -6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={MODULE_TRANSITION}
-      className="flex items-start gap-3 rounded-2xl border border-[var(--warn-border)] bg-[var(--warn-bg)] p-5 text-sm leading-relaxed text-[var(--warn-text)]"
+      className="hsk-glass-liquid rounded-2xl px-4 py-3 text-sm leading-relaxed"
     >
-      <AlertTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" />
-      <div>
-        <span className="font-semibold">Penyesuaian Filter Otomatis: </span>
-        <span className="text-[var(--text-primary)] opacity-90">{notice}</span>
+      <div className="relative z-10 flex items-start gap-3">
+        <span className="hsk-clear-tile inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[var(--warn-text)]">
+          <AlertTriangleIcon className="h-4 w-4" />
+        </span>
+        <div className="pt-1">
+          <span className="font-semibold text-[var(--warn-text)]">
+            Penyesuaian Filter Otomatis:{" "}
+          </span>
+          <span className="text-[var(--text-primary)]">{displayNotice}</span>
+        </div>
       </div>
     </motion.div>
   );
@@ -277,26 +495,33 @@ export function StudioLoadingCard({
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={MODULE_TRANSITION}
-      className="studio-sheet space-y-3.5 px-6 py-5"
+      className="hsk-glass-liquid hsk-glass-liquid-accent px-6 py-5"
     >
-      <div className="flex items-center gap-3">
-        <span
-          aria-hidden="true"
-          style={{ backgroundColor: "rgb(var(--mod-rgb))" }}
-          className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full"
-        />
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-[var(--text-primary)]">
-            {title}
-          </p>
-          <p className="mt-0.5 text-xs text-[var(--text-muted)]">{subtitle}</p>
+      <div className="relative z-10 space-y-3.5">
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden="true"
+            style={{
+              backgroundColor: "rgb(var(--mod-rgb))",
+              boxShadow: "0 0 12px rgba(var(--mod-rgb), 0.45)",
+            }}
+            className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full"
+          />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              {title}
+            </p>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              {subtitle}
+            </p>
+          </div>
         </div>
-      </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-soft)]">
-        <div
-          className="studio-shimmer h-full w-2/3 rounded-full"
-          style={{ backgroundColor: "rgba(var(--mod-rgb), 0.25)" }}
-        />
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-soft)]">
+          <div
+            className="studio-shimmer h-full w-2/3 rounded-full"
+            style={{ backgroundColor: "rgba(var(--mod-rgb), 0.35)" }}
+          />
+        </div>
       </div>
     </motion.div>
   );
@@ -434,15 +659,17 @@ export function StudioEmptyState({
 }: StudioEmptyStateProps) {
   return (
     <div
-      className={`rounded-[22px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-10 text-center text-sm text-[var(--text-muted)] ${className}`.trim()}
+      className={`hsk-glass-liquid p-6 text-center text-sm text-[var(--text-secondary)] sm:p-8 ${className}`.trim()}
     >
-      {title && (
-        <p className="mb-1.5 text-base font-semibold text-[var(--text-primary)]">
-          {title}
-        </p>
-      )}
-      <div>{message}</div>
-      {action && <div className="mt-4 flex justify-center">{action}</div>}
+      <div className="relative z-10 rounded-2xl border border-dashed border-[var(--border-soft)] px-6 py-8">
+        {title && (
+          <p className="mb-1.5 text-base font-semibold text-[var(--text-primary)]">
+            {title}
+          </p>
+        )}
+        <div>{message}</div>
+        {action && <div className="mt-4 flex justify-center">{action}</div>}
+      </div>
     </div>
   );
 }
@@ -586,17 +813,19 @@ export function StudioHistoryBar<
   const visibleItems = expanded ? items : items.slice(0, 4);
 
   return (
-    <div className={className.trim() || undefined}>
+    <div
+      className={`studio-sheet rounded-2xl px-4 py-3 sm:px-5 ${className}`.trim()}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
             <History
               aria-hidden="true"
               className="h-3.5 w-3.5"
               style={{ color: "rgb(var(--mod-rgb))" }}
             />
             <span>Riwayat</span>
-            <span className="font-mono-nums rounded-full border border-[var(--border-soft)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+            <span className="hsk-clear-tile font-mono-nums rounded-full px-2 py-0.5 text-[11px] font-semibold text-[var(--text-primary)]">
               {items.length}
             </span>
           </span>
@@ -609,14 +838,14 @@ export function StudioHistoryBar<
                 return (
                   <div
                     key={item.id}
-                    className="studio-glass-row group inline-flex max-w-[260px] items-center gap-0.5 rounded-full py-1 pl-3.5 pr-1.5 text-xs"
+                    className="hsk-clear-tile group inline-flex max-w-[260px] items-center gap-0.5 rounded-full py-1 pl-3.5 pr-1.5 text-xs"
                   >
                     <button
                       type="button"
                       disabled={Boolean(activeId) || isDeleting}
                       onClick={() => void handleSelect(item.id)}
                       title={item.title}
-                      className="inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full pr-1 font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:pointer-events-none disabled:opacity-50"
+                      className="inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full pr-1 font-medium text-[var(--text-primary)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:pointer-events-none disabled:opacity-50"
                     >
                       {isBusy ? (
                         <Loader2
@@ -663,7 +892,7 @@ export function StudioHistoryBar<
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
-            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-[var(--border-soft)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
+            className="hsk-clear-tile inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-medium text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
           >
             <span>{expanded ? "Ringkas" : "Semua"}</span>
             <ChevronDown
@@ -687,7 +916,7 @@ export function StudioHistoryBar<
             return (
               <div
                 key={item.id}
-                className="studio-glass-row group flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
+                className="hsk-clear-tile group flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-sm"
               >
                 <button
                   type="button"

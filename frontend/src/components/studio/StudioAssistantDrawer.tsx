@@ -14,12 +14,12 @@ import {
 } from "lucide-react";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
   useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
+import { FormattedAiText } from "@/components/studio/StudioControls";
 import {
   ApiError,
   type AssistantActionHandoff,
@@ -97,23 +97,6 @@ function formatRelativeTimeId(isoString: string): string {
   return `${day} ${month}`;
 }
 
-function renderInlineFormatting(text: string): ReactNode {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  if (parts.length === 1) {
-    return text;
-  }
-  return parts.map((part, idx) => {
-    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      return (
-        <strong key={idx} className="font-semibold text-[var(--text-primary)]">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    return part;
-  });
-}
-
 export function StudioAssistantDrawer({
   open,
   activeModule,
@@ -154,6 +137,23 @@ export function StudioAssistantDrawer({
     }
     onClose();
   }, [onClose]);
+
+  const handleExecuteHandoffClick = useCallback(
+    (handoff: AssistantActionHandoff) => {
+      if (backdropRef.current) {
+        backdropRef.current.style.pointerEvents = "none";
+      }
+      if (
+        typeof document !== "undefined" &&
+        document.activeElement instanceof HTMLElement &&
+        panelRef.current?.contains(document.activeElement)
+      ) {
+        document.activeElement.blur();
+      }
+      onExecuteHandoff(handoff);
+    },
+    [onExecuteHandoff]
+  );
 
   const loadSessions = useCallback(async () => {
     setLoadingHistory(true);
@@ -690,19 +690,20 @@ export function StudioAssistantDrawer({
                             key={msg.id}
                             className={
                               isBlockedOrError
-                                ? "mr-auto max-w-[92%] whitespace-pre-line rounded-2xl rounded-bl-md border border-[var(--warn-border)] bg-[var(--warn-bg)] p-4 text-sm leading-relaxed text-[var(--text-primary)]"
-                                : "studio-sheet mr-auto max-w-[92%] whitespace-pre-line rounded-2xl rounded-bl-md p-4 text-sm leading-relaxed text-[var(--text-primary)]"
+                                ? "mr-auto max-w-[92%] rounded-2xl rounded-bl-md border border-[var(--warn-border)] bg-[var(--warn-bg)] p-4 text-sm leading-relaxed text-[var(--text-primary)]"
+                                : "studio-sheet mr-auto max-w-[92%] rounded-2xl rounded-bl-md p-4 text-sm leading-relaxed text-[var(--text-primary)]"
                             }
                           >
-                            <p>{renderInlineFormatting(msg.content)}</p>
+                            <FormattedAiText text={msg.content} />
 
                             {msg.actionHandoff ? (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  onExecuteHandoff(msg.actionHandoff!)
-                                }
-                                className="studio-interactive-card group mt-3 inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[var(--text-primary)] focus-visible:outline-none"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleExecuteHandoffClick(msg.actionHandoff!);
+                                }}
+                                className="studio-interactive-card group relative z-10 mt-3 inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[var(--text-primary)] focus-visible:outline-none"
                               >
                                 <Sparkles
                                   aria-hidden="true"

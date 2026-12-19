@@ -1,12 +1,15 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { Check, Clock } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { ShieldIcon, UtensilsIcon } from "@/components/Icons";
+import { AlertTriangleIcon, ShieldIcon, UtensilsIcon } from "@/components/Icons";
 import {
   containsCjk,
+  FormattedAiText,
   InspectHanziButton,
   RelaxedNoticeBanner,
+  StudioEmptyState,
   StudioErrorBanner,
   StudioHistoryBar,
   StudioLoadingCard,
@@ -15,24 +18,23 @@ import { StatefulActionButton } from "@/components/ui/stateful-action-button";
 import {
   ApiError,
   decideCulinaryStudio,
+  type CulinaryDecideRequest,
+  type CulinaryDecideResponse,
+  type CulinaryDishItem,
+  type CulinaryRestriction,
+  type CulinarySituation,
+  type CulinaryTaste,
   type StudioModuleHistoryDetail,
 } from "@/lib/api";
 import {
   resultContainerVariants,
   resultUnfoldVariants,
 } from "@/lib/motion";
-import type {
-  CulinaryDecideRequest,
-  CulinaryDecideResponse,
-  CulinaryDishItem,
-  CulinaryRestriction,
-  CulinarySituation,
-  CulinaryTaste,
-} from "@/types/api";
 
 interface CulinaryDeciderTabProps {
   onInspectHanzi: (chars: string) => void;
   onUnauthorized: () => void;
+  showPinyin?: boolean;
 }
 
 const SITUATION_OPTIONS: { value: CulinarySituation; label: string }[] = [
@@ -52,14 +54,130 @@ const TASTE_OPTIONS: { value: CulinaryTaste; label: string }[] = [
 
 const RESTRICTION_OPTIONS: { value: CulinaryRestriction; label: string }[] = [
   { value: "no_pork", label: "Tanpa Babi" },
+  { value: "no_alcohol", label: "Tanpa Alkohol (料酒)" },
   { value: "no_seafood", label: "Tanpa Seafood" },
   { value: "not_spicy", label: "Tidak Pedas" },
   { value: "vegetarian", label: "Vegetarian" },
 ];
 
+const VALID_RESTRICTIONS = new Set<CulinaryRestriction>(
+  RESTRICTION_OPTIONS.map((opt) => opt.value)
+);
+
+const RESTRICTION_LABEL_MAP: Record<CulinaryRestriction, string> = {
+  no_pork: "Tanpa Babi",
+  no_alcohol: "Tanpa Alkohol (料酒)",
+  no_seafood: "Tanpa Seafood",
+  not_spicy: "Tidak Pedas",
+  vegetarian: "Vegetarian",
+};
+
+function normalizeRestoredRestrictions(raw: unknown): CulinaryRestriction[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const seen = new Set<CulinaryRestriction>();
+  const out: CulinaryRestriction[] = [];
+  for (const entry of raw) {
+    const norm = (typeof entry === "string" ? entry : "")
+      .trim()
+      .toLowerCase() as CulinaryRestriction;
+    if (VALID_RESTRICTIONS.has(norm) && !seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+    }
+  }
+  return out;
+}
+
+function formatSafetyNote(raw?: string): string {
+  if (!raw) {
+    return "";
+  }
+  return raw.replace(
+    /\b(no_pork|no_alcohol|no_seafood|not_spicy|vegetarian)\b/g,
+    (match) => RESTRICTION_LABEL_MAP[match as CulinaryRestriction] ?? match
+  );
+}
+
+function splitPipeItems(raw?: string, maxItems = 3): string[] {
+  if (!raw) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split("|")) {
+    const trimmed = part.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    out.push(trimmed);
+    if (out.length >= maxItems) {
+      break;
+    }
+  }
+  return out;
+}
+
+function formatCookingMethod(method?: string): string {
+  const trimmed = (method || "").trim();
+  if (!trimmed) {
+    return "";
+  }
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+function getHalalTone(dish: CulinaryDishItem): "ok" | "warn" | "danger" {
+  const noteLow = (dish.halal_note || "").toLowerCase();
+  if (
+    dish.contains_pork === true ||
+    noteLow.includes("mengandung babi") ||
+    noteLow.includes("non-halal")
+  ) {
+    return "danger";
+  }
+  if (
+    dish.contains_alcohol === true ||
+    noteLow.includes("alkohol") ||
+    noteLow.includes("arak") ||
+    noteLow.includes("料酒")
+  ) {
+    return "warn";
+  }
+  return "ok";
+}
+
+function getHalalBadgeStyle(tone: "ok" | "warn" | "danger"): {
+  label: string;
+  dotColor: string;
+} {
+  if (tone === "danger") {
+    return {
+      label: "Non-Halal (Babi)",
+      dotColor: "var(--danger-text)",
+    };
+  }
+  if (tone === "warn") {
+    return {
+      label: "Ada Arak Masak (料酒)",
+      dotColor: "var(--warn-text)",
+    };
+  }
+  return {
+    label: "Bebas Babi & Alkohol",
+    dotColor: "var(--ok-text)",
+  };
+}
+
 export function CulinaryDeciderTab({
   onInspectHanzi,
   onUnauthorized,
+  showPinyin = true,
 }: CulinaryDeciderTabProps) {
   const [situation, setSituation] =
     useState<CulinarySituation>("bingung_pilihkan");
@@ -153,17 +271,7 @@ export function CulinaryDeciderTab({
     ) {
       setTaste(req.taste);
     }
-    setRestrictions(
-      Array.isArray(req.restrictions)
-        ? req.restrictions.filter(
-            (r): r is CulinaryRestriction =>
-              r === "no_pork" ||
-              r === "no_seafood" ||
-              r === "not_spicy" ||
-              r === "vegetarian"
-          )
-        : []
-    );
+    setRestrictions(normalizeRestoredRestrictions(req.restrictions));
     setMainIngredient(
       typeof req.main_ingredient === "string" ? req.main_ingredient : ""
     );
@@ -175,17 +283,17 @@ export function CulinaryDeciderTab({
   return (
     <div className="space-y-6">
       {/* Panel Kontrol Keputusan & Pantangan Keras */}
-      <div className="studio-sheet p-6 lg:p-7">
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-12">
-            <div className="sm:col-span-3">
+      <div className="hsk-glass-liquid p-6 lg:p-7">
+        <form onSubmit={handleSubmit} className="relative z-10 space-y-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12">
+            <div className="lg:col-span-3">
               <select
                 aria-label="Situasi Makan"
                 value={situation}
                 onChange={(e) =>
                   setSituation(e.target.value as CulinarySituation)
                 }
-                className="studio-select h-11 w-full"
+                className="studio-select hsk-clear-select h-11 w-full"
               >
                 {SITUATION_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -195,12 +303,12 @@ export function CulinaryDeciderTab({
               </select>
             </div>
 
-            <div className="sm:col-span-3">
+            <div className="lg:col-span-3">
               <select
                 aria-label="Profil Rasa"
                 value={taste}
                 onChange={(e) => setTaste(e.target.value as CulinaryTaste)}
-                className="studio-select h-11 w-full"
+                className="studio-select hsk-clear-select h-11 w-full"
               >
                 {TASTE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -210,17 +318,18 @@ export function CulinaryDeciderTab({
               </select>
             </div>
 
-            <div className="sm:col-span-3">
+            <div className="lg:col-span-3">
               <input
                 type="text"
+                aria-label="Bahan utama opsional"
                 value={mainIngredient}
                 onChange={(e) => setMainIngredient(e.target.value)}
                 placeholder="Bahan opsional (ayam, tahu...)"
-                className="studio-input h-11 px-3.5 text-sm"
+                className="studio-input hsk-clear-select h-11 px-3.5 text-sm"
               />
             </div>
 
-            <div className="sm:col-span-3">
+            <div className="lg:col-span-3">
               <StatefulActionButton
                 type="submit"
                 variant="primary"
@@ -237,8 +346,8 @@ export function CulinaryDeciderTab({
             </div>
           </div>
 
-          {/* Baris Tenang Pantangan Keras Terkunci */}
-          <div className="flex flex-wrap items-center gap-2.5 border-t border-[var(--border-soft)] pt-4">
+          {/* Baris Tenang Pantangan Keras Terkunci (5 Chip) */}
+          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-soft)] pt-4">
             <span className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text-secondary)]">
               <ShieldIcon className="h-4 w-4 text-[var(--ok-text)]" />
               <span>Pantangan Keras:</span>
@@ -251,20 +360,31 @@ export function CulinaryDeciderTab({
                   key={opt.value}
                   type="button"
                   aria-pressed={active}
-                  whileTap={{ scale: 0.96 }}
+                  data-selected={active ? "true" : undefined}
+                  whileTap={{ scale: 0.97 }}
                   onClick={() => toggleRestriction(opt.value)}
                   style={active ? { color: "rgb(var(--mod-rgb))" } : undefined}
-                  className={`h-9 rounded-full border px-3.5 text-xs font-medium transition-[border-color,background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:opacity-45 ${
-                    active
-                      ? "border-[rgba(var(--mod-rgb),0.55)] bg-[rgba(var(--mod-rgb),0.12)] font-semibold"
-                      : "border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-                  }`}
+                  className="hsk-clear-tile inline-flex h-10 items-center gap-1.5 rounded-xl px-3.5 text-xs font-medium text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:opacity-45"
                 >
-                  {active ? "✓ " : ""}
-                  {opt.label}
+                  {active && (
+                    <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className={active ? "font-semibold" : undefined}>
+                    {opt.label}
+                  </span>
                 </motion.button>
               );
             })}
+
+            {restrictions.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setRestrictions([])}
+                className="hsk-clear-tile inline-flex h-10 items-center rounded-xl px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
+              >
+                Reset
+              </button>
+            )}
           </div>
         </form>
       </div>
@@ -279,7 +399,7 @@ export function CulinaryDeciderTab({
       <StudioErrorBanner message={errorMsg} onDismiss={() => setErrorMsg("")} />
 
       {isLoading && !result && (
-        <StudioLoadingCard title="Mengunci pantangan keras & meracik paket keputusan..." />
+        <StudioLoadingCard title="Mengunci pantangan keras & menyiapkan paket rekomendasi..." />
       )}
 
       {result && (
@@ -293,115 +413,218 @@ export function CulinaryDeciderTab({
         >
           <RelaxedNoticeBanner notice={result.relaxed_notice} />
 
-          {/* Paket Keputusan (Hidangan Utama & Pendamping) */}
-          <motion.div
-            variants={resultUnfoldVariants}
-            className="studio-sheet space-y-5 p-6 lg:p-7"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-soft)] pb-4">
-              <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
-                Paket Keputusan
-              </h3>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--ok-border)] bg-[var(--ok-bg)] px-3.5 py-1 text-xs font-medium text-[var(--ok-text)]">
-                <ShieldIcon className="h-3.5 w-3.5 shrink-0" />
-                <span>{result.safety_note}</span>
-              </span>
-            </div>
-
-            {result.primary_dish ? (
-              <div
-                className={`grid gap-4 ${
-                  result.companion_dish ? "md:grid-cols-2" : "md:grid-cols-1"
-                }`}
+          {!result.primary_dish && result.items.length === 0 ? (
+            <StudioEmptyState
+              title="Belum Ada Menu Cocok"
+              message={
+                formatSafetyNote(result.safety_note) ||
+                "Tidak ada menu yang memenuhi seluruh pantangan keras Anda."
+              }
+            />
+          ) : (
+            <>
+              {/* Paket Rekomendasi (Hidangan Utama & Pendamping) */}
+              <motion.div
+                variants={resultUnfoldVariants}
+                className="hsk-glass-liquid p-6 lg:p-7"
               >
-                <VerdictDishBlock
-                  label="Hidangan Utama"
-                  dish={result.primary_dish}
-                  isPrimary
-                  onInspectHanzi={onInspectHanzi}
-                />
-                {result.companion_dish && (
-                  <VerdictDishBlock
-                    label="Pendamping"
-                    dish={result.companion_dish}
-                    isPrimary={false}
-                    onInspectHanzi={onInspectHanzi}
+                <div className="relative z-10 space-y-5">
+                  <div className="border-b border-[var(--border-soft)] pb-4">
+                    <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
+                      Paket Rekomendasi
+                    </h3>
+                  </div>
+
+                  {result.primary_dish && (
+                    <div
+                      className={`grid gap-4 ${
+                        result.companion_dish
+                          ? "md:grid-cols-2"
+                          : "md:grid-cols-1"
+                      }`}
+                    >
+                      <VerdictDishBlock
+                        label="Hidangan Utama"
+                        dish={result.primary_dish}
+                        isPrimary
+                        showPinyin={showPinyin}
+                        onInspectHanzi={onInspectHanzi}
+                      />
+                      {result.companion_dish && (
+                        <VerdictDishBlock
+                          label="Pendamping"
+                          dish={result.companion_dish}
+                          isPrimary={false}
+                          showPinyin={showPinyin}
+                          onInspectHanzi={onInspectHanzi}
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              </motion.div>
+
+              {/* Alasan Rekomendasi */}
+              <motion.div
+                variants={resultUnfoldVariants}
+                className="hsk-glass-liquid hsk-glass-liquid-accent p-6"
+              >
+                <div className="relative z-10">
+                  <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                    Alasan Rekomendasi
+                  </h3>
+                  <FormattedAiText
+                    text={result.ai_decision_reason}
+                    className="mt-2 text-sm leading-relaxed text-[var(--text-primary)] lg:text-[15px]"
                   />
-                )}
-              </div>
-            ) : (
-              <p className="text-sm text-[var(--text-muted)]">
-                Tidak ada menu yang memenuhi seluruh pantangan keras Anda.
-              </p>
-            )}
-          </motion.div>
+                </div>
+              </motion.div>
 
-          {/* Alasan Rekomendasi */}
-          <motion.div
-            variants={resultUnfoldVariants}
-            className="studio-pastel-card p-6"
-          >
-            <h3 className="text-base font-semibold text-[var(--text-primary)]">
-              Alasan Rekomendasi
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)] lg:text-[15px]">
-              {result.ai_decision_reason}
-            </p>
-          </motion.div>
-
-          {/* Kandidat Lainnya */}
-          {result.items.length > 0 && (
-            <motion.div
-              variants={resultUnfoldVariants}
-              className="studio-sheet space-y-4 p-6 lg:p-7"
-            >
-              <div className="flex items-center justify-between gap-3 border-b border-[var(--border-soft)] pb-4">
-                <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
-                  Kandidat Lainnya
-                </h3>
-                <span className="font-mono-nums tabular-nums inline-flex h-6 items-center rounded-lg border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-2.5 text-xs font-semibold text-[var(--text-secondary)]">
-                  {result.items.length} menu
-                </span>
-              </div>
-
-              <div className="space-y-2.5">
-                {result.items.map((item, idx) => (
-                  <div
-                    key={`${item.dish_id}-${idx}`}
-                    tabIndex={0}
-                    className="studio-glass-row flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 text-sm focus-visible:outline-none sm:px-5"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-baseline gap-2.5">
-                        <span className="text-base font-semibold text-[var(--text-primary)]">
-                          {item.dish_id}
-                        </span>
-                        {item.dish_zh && (
-                          <span className="font-hanzi-body text-xl font-medium text-[var(--text-secondary)]">
-                            {item.dish_zh}
-                          </span>
-                        )}
-                        {item.region && (
-                          <span className="text-sm text-[var(--text-muted)]">
-                            &bull; {item.region}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                        {item.flavor_profile || "-"} ({item.spicy_level || "-"})
-                        {item.halal_note ? ` · ${item.halal_note}` : ""}
-                      </p>
+              {/* Alternatif Menu Lainnya */}
+              {result.items.length > 0 && (
+                <motion.div
+                  variants={resultUnfoldVariants}
+                  className="hsk-glass-liquid p-6 lg:p-7"
+                >
+                  <div className="relative z-10 space-y-4">
+                    <div className="flex items-center justify-between gap-3 border-b border-[var(--border-soft)] pb-4">
+                      <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
+                        Alternatif Menu Lainnya
+                      </h3>
+                      <span className="hsk-clear-tile font-mono-nums tabular-nums inline-flex h-6 items-center rounded-lg px-2.5 text-xs font-semibold text-[var(--text-secondary)]">
+                        {result.items.length} menu
+                      </span>
                     </div>
 
-                    {containsCjk(item.dish_zh) && (
-                      <InspectHanziButton
-                        onClick={() => onInspectHanzi(item.dish_zh)}
-                      />
-                    )}
+                    <div className="space-y-3">
+                      {result.items.map((item, idx) => {
+                        const halalTone = getHalalTone(item);
+                        const halalStyle = getHalalBadgeStyle(halalTone);
+                        const methodLabel = formatCookingMethod(
+                          item.cooking_method
+                        );
+                        const hasPrepTime =
+                          item.prep_time_min != null &&
+                          Number.isFinite(item.prep_time_min) &&
+                          item.prep_time_min > 0;
+                        const cautionItems = splitPipeItems(
+                          item.not_suitable_for,
+                          2
+                        );
+                        const nutritionItems = splitPipeItems(
+                          item.nutrition_highlights,
+                          2
+                        );
+
+                        return (
+                          <div
+                            key={`${item.dish_id}-${idx}`}
+                            tabIndex={0}
+                            className="hsk-clear-tile rounded-2xl px-4 py-4 text-sm focus-visible:outline-none sm:px-5"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-4">
+                              <div className="min-w-0 flex-1 space-y-2">
+                                <div className="flex flex-wrap items-baseline gap-2.5">
+                                  <span className="text-base font-semibold text-[var(--text-primary)]">
+                                    {item.dish_id}
+                                  </span>
+                                  {item.dish_zh && (
+                                    <span className="font-hanzi-body text-xl font-semibold text-[var(--text-primary)]">
+                                      {item.dish_zh}
+                                    </span>
+                                  )}
+                                  {showPinyin && item.pinyin && (
+                                    <span
+                                      style={{ color: "rgb(var(--mod-rgb))" }}
+                                      className="font-mono-nums text-xs font-semibold"
+                                    >
+                                      {item.pinyin}
+                                    </span>
+                                  )}
+                                  {item.region && (
+                                    <span className="text-xs font-medium text-[var(--text-muted)]">
+                                      &bull; {item.region}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                                  {(item.halal_note ||
+                                    item.contains_pork != null ||
+                                    item.contains_alcohol != null) && (
+                                    <span className="hsk-clear-tile inline-flex items-center gap-1.5 rounded-lg px-2.5 py-0.5 font-medium text-[var(--text-secondary)]">
+                                      <span
+                                        aria-hidden="true"
+                                        className="h-1.5 w-1.5 shrink-0 rounded-full opacity-80"
+                                        style={{
+                                          backgroundColor: halalStyle.dotColor,
+                                        }}
+                                      />
+                                      <span>{halalStyle.label}</span>
+                                    </span>
+                                  )}
+                                  {methodLabel && (
+                                    <span className="hsk-clear-tile inline-flex items-center rounded-lg px-2 py-0.5 font-medium text-[var(--text-secondary)]">
+                                      {methodLabel}
+                                    </span>
+                                  )}
+                                  {hasPrepTime && item.prep_time_min != null && (
+                                    <span className="hsk-clear-tile font-mono-nums inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-medium text-[var(--text-secondary)]">
+                                      <Clock
+                                        aria-hidden="true"
+                                        className="h-3 w-3 shrink-0"
+                                      />
+                                      <span>
+                                        {Math.round(item.prep_time_min)} mnt
+                                      </span>
+                                    </span>
+                                  )}
+                                  <span className="text-[var(--text-secondary)]">
+                                    {item.flavor_profile || "-"} (
+                                    {item.spicy_level || "-"})
+                                  </span>
+                                </div>
+
+                                {cautionItems.length > 0 && (
+                                  <p className="flex items-start gap-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                                    <AlertTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--warn-text)]" />
+                                    <span>
+                                      <strong className="font-semibold text-[var(--text-primary)]">
+                                        Perhatian Kesehatan:{" "}
+                                      </strong>
+                                      <span>{cautionItems.join(" · ")}</span>
+                                    </span>
+                                  </p>
+                                )}
+
+                                {nutritionItems.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {nutritionItems.map((nut) => (
+                                      <span
+                                        key={nut}
+                                        className="hsk-clear-tile inline-flex items-center rounded-lg px-2.5 py-1 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]"
+                                      >
+                                        {nut}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              {containsCjk(item.dish_zh) && (
+                                <InspectHanziButton
+                                  onClick={() => onInspectHanzi(item.dish_zh)}
+                                />
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                ))}
-              </div>
-            </motion.div>
+                </motion.div>
+              )}
+            </>
           )}
         </motion.div>
       )}
@@ -413,17 +636,30 @@ function VerdictDishBlock({
   label,
   dish,
   isPrimary,
+  showPinyin,
   onInspectHanzi,
 }: {
   label: string;
   dish: CulinaryDishItem;
   isPrimary: boolean;
+  showPinyin: boolean;
   onInspectHanzi: (chars: string) => void;
 }) {
+  const halalTone = getHalalTone(dish);
+  const halalStyle = getHalalBadgeStyle(halalTone);
+  const methodLabel = formatCookingMethod(dish.cooking_method);
+  const hasPrepTime =
+    dish.prep_time_min != null &&
+    Number.isFinite(dish.prep_time_min) &&
+    dish.prep_time_min > 0;
+  const cautionItems = splitPipeItems(dish.not_suitable_for, 3);
+  const suitableItems = splitPipeItems(dish.suitable_for, 2);
+  const nutritionItems = splitPipeItems(dish.nutrition_highlights, 3);
+
   return (
     <div
       tabIndex={0}
-      className="studio-interactive-card flex h-full flex-col justify-between p-6 focus-visible:outline-none"
+      className="hsk-clear-tile flex h-full flex-col justify-between rounded-2xl p-5 focus-visible:outline-none lg:p-6"
     >
       <div>
         <div className="flex items-center justify-between gap-2">
@@ -443,9 +679,19 @@ function VerdictDishBlock({
         </div>
 
         <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2">
-          <h4 className="text-lg font-bold text-[var(--text-primary)] lg:text-xl">
-            {dish.dish_id}
-          </h4>
+          <div className="min-w-0">
+            <h4 className="text-lg font-bold text-[var(--text-primary)] lg:text-xl">
+              {dish.dish_id}
+            </h4>
+            {showPinyin && dish.pinyin && (
+              <p
+                style={{ color: "rgb(var(--mod-rgb))" }}
+                className="font-mono-nums mt-0.5 text-xs font-semibold"
+              >
+                {dish.pinyin}
+              </p>
+            )}
+          </div>
           {dish.dish_zh && (
             <span
               style={isPrimary ? { color: "rgb(var(--mod-rgb))" } : undefined}
@@ -458,7 +704,39 @@ function VerdictDishBlock({
           )}
         </div>
 
-        <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+        {(dish.halal_note ||
+          dish.contains_pork != null ||
+          dish.contains_alcohol != null ||
+          methodLabel ||
+          hasPrepTime) && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
+            {(dish.halal_note ||
+              dish.contains_pork != null ||
+              dish.contains_alcohol != null) && (
+              <span className="hsk-clear-tile inline-flex items-center gap-1.5 rounded-lg px-2.5 py-0.5 font-medium text-[var(--text-secondary)]">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full opacity-80"
+                  style={{ backgroundColor: halalStyle.dotColor }}
+                />
+                <span>{halalStyle.label}</span>
+              </span>
+            )}
+            {methodLabel && (
+              <span className="hsk-clear-tile inline-flex items-center rounded-lg px-2.5 py-0.5 font-medium text-[var(--text-secondary)]">
+                {methodLabel}
+              </span>
+            )}
+            {hasPrepTime && dish.prep_time_min != null && (
+              <span className="hsk-clear-tile font-mono-nums inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 font-medium text-[var(--text-secondary)]">
+                <Clock aria-hidden="true" className="h-3 w-3 shrink-0" />
+                <span>{Math.round(dish.prep_time_min)} mnt</span>
+              </span>
+            )}
+          </div>
+        )}
+
+        <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">
           {dish.description_id || dish.flavor_profile}
         </p>
 
@@ -471,13 +749,40 @@ function VerdictDishBlock({
             <strong className="text-[var(--text-primary)]">Bahan:</strong>{" "}
             {dish.main_ingredients || "-"}
           </p>
-          {dish.halal_note && (
-            <p>
-              <strong className="text-[var(--text-primary)]">Catatan:</strong>{" "}
-              {dish.halal_note}
+          {suitableItems.length > 0 && (
+            <p className="text-xs leading-relaxed">
+              <strong className="text-[var(--text-primary)]">
+                Cocok untuk:
+              </strong>{" "}
+              {suitableItems.join(" · ")}
             </p>
           )}
         </div>
+
+        {cautionItems.length > 0 && (
+          <div className="mt-3.5 flex items-start gap-2 border-t border-[var(--border-soft)] pt-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+            <AlertTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--warn-text)]" />
+            <p className="min-w-0">
+              <span className="font-semibold text-[var(--text-primary)]">
+                Perhatian Kesehatan:{" "}
+              </span>
+              <span>{cautionItems.join(" · ")}</span>
+            </p>
+          </div>
+        )}
+
+        {nutritionItems.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {nutritionItems.map((nut) => (
+              <span
+                key={nut}
+                className="hsk-clear-tile inline-flex items-center rounded-lg px-2.5 py-1 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]"
+              >
+                {nut}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {containsCjk(dish.dish_zh) && (

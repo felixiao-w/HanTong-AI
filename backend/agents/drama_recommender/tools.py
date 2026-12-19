@@ -381,6 +381,116 @@ def _matches_region(item: Dict[str, Any], region: Optional[str]) -> bool:
     return reg_low in item_reg or reg_low in item_blob
 
 
+_CANONICAL_GENRE_DISPLAY: Dict[str, str] = {
+    "romantis": "Romance",
+    "romance": "Romance",
+    "romantic": "Romance",
+    "percintaan": "Romance",
+    "cinta": "Romance",
+    "komedi": "Comedy",
+    "comedy": "Comedy",
+    "lucu": "Comedy",
+    "humor": "Comedy",
+    "humour": "Comedy",
+    "misteri": "Mystery",
+    "mystery": "Mystery",
+    "detektif": "Mystery",
+    "detective": "Mystery",
+    "fantasi": "Fantasy",
+    "fantasy": "Fantasy",
+    "xianxia": "Fantasy",
+    "xuanhuan": "Fantasy",
+    "sihir": "Fantasy",
+    "sejarah": "Historical",
+    "historical": "Historical",
+    "history": "Historical",
+    "kolosal": "Historical",
+    "kerajaan": "Historical",
+    "wuxia": "Wuxia",
+    "silat": "Wuxia",
+    "persilatan": "Wuxia",
+    "martial arts": "Wuxia",
+    "aksi": "Action",
+    "laga": "Action",
+    "action": "Action",
+    "thriller": "Thriller",
+    "tegang": "Thriller",
+    "kriminal": "Thriller",
+    "crime": "Thriller",
+    "horor": "Horror",
+    "horror": "Horror",
+    "hantu": "Horror",
+    "sci-fi": "Sci-Fi",
+    "scifi": "Sci-Fi",
+    "science fiction": "Sci-Fi",
+    "fiksi ilmiah": "Sci-Fi",
+    "melodrama": "Melodrama",
+    "keluarga": "Family",
+    "family": "Family",
+    "kampus": "Youth",
+    "sekolah": "Youth",
+    "school": "Youth",
+    "youth": "Youth",
+    "remaja": "Youth",
+    "olahraga": "Sports",
+    "sports": "Sports",
+    "sport": "Sports",
+    "medis": "Medical",
+    "dokter": "Medical",
+    "medical": "Medical",
+    "kuliner": "Food",
+    "makanan": "Food",
+    "food": "Food",
+    "petualangan": "Adventure",
+    "adventure": "Adventure",
+    "musik": "Music",
+    "music": "Music",
+    "bisnis": "Business",
+    "kantor": "Business",
+    "business": "Business",
+    "workplace": "Business",
+    "healing": "Life",
+    "slice of life": "Life",
+    "life": "Life",
+    "drama": "Drama",
+}
+
+
+def _canonical_genre_label(raw: str) -> str:
+    cleaned = str(raw or "").strip()
+    if not cleaned:
+        return ""
+    norm = normalize_plain(cleaned)
+    return _CANONICAL_GENRE_DISPLAY.get(norm, cleaned)
+
+
+def _parse_selected_genres(
+    genre: Optional[str] = None,
+    genres: Optional[Sequence[str]] = None,
+) -> List[str]:
+    """Menggabungkan parameter `genre` (string/koma) dan `genres` (list) menjadi daftar unik ter-normalisasi."""
+    raw_items: List[str] = []
+    if genre:
+        raw_items.extend(re.split(r"[,;|/]+", str(genre)))
+    if genres:
+        for entry in genres:
+            if entry is not None:
+                raw_items.extend(re.split(r"[,;|/]+", str(entry)))
+
+    result: List[str] = []
+    seen: set[str] = set()
+    for part in raw_items:
+        label = _canonical_genre_label(part)
+        if not label:
+            continue
+        norm = normalize_plain(label)
+        if not norm or norm in _NO_REGION_VALUES or norm in seen:
+            continue
+        seen.add(norm)
+        result.append(label)
+    return result
+
+
 def _matches_genre(item: Dict[str, Any], genre: Optional[str]) -> bool:
     if not genre:
         return True
@@ -390,6 +500,19 @@ def _matches_genre(item: Dict[str, Any], genre: Optional[str]) -> bool:
     genre_blob = item.get("_genre_blob") or ""
     tags_blob = item.get("_tags_blob") or ""
     return any(term in genre_blob or term in tags_blob for term in terms)
+
+
+def _matches_selected_genres(
+    item: Dict[str, Any],
+    selected_genres: Sequence[str],
+    *,
+    match_mode: str = "all",
+) -> bool:
+    if not selected_genres:
+        return True
+    if match_mode == "any":
+        return any(_matches_genre(item, g) for g in selected_genres)
+    return all(_matches_genre(item, g) for g in selected_genres)
 
 
 def _passes_avoid_genres(item: Dict[str, Any], avoid_genres: Sequence[str]) -> bool:
@@ -457,7 +580,9 @@ def _filter_drama_pool(
     *,
     query_norm: str,
     query_tokens: Sequence[str],
-    genre: Optional[str],
+    genre: Optional[str] = None,
+    selected_genres: Optional[Sequence[str]] = None,
+    genre_match_mode: str = "all",
     region: Optional[str],
     min_year: Optional[int],
     min_rating: Optional[float],
@@ -474,7 +599,10 @@ def _filter_drama_pool(
             continue
         if not _matches_region(item, region):
             continue
-        if not _matches_genre(item, genre):
+        if selected_genres:
+            if not _matches_selected_genres(item, selected_genres, match_mode=genre_match_mode):
+                continue
+        elif not _matches_genre(item, genre):
             continue
         if not _matches_time_budget(item, time_budget):
             continue
@@ -497,6 +625,7 @@ def _bayesian_rating(item: Dict[str, Any], prior_mean: float = 7.6, prior_weight
 def query_dramas(
     query: str = "",
     genre: Optional[str] = None,
+    genres: Optional[Sequence[str]] = None,
     avoid_genres: Sequence[str] = (),
     region: Optional[str] = None,
     min_year: Optional[int] = None,
@@ -528,7 +657,9 @@ def query_dramas(
         normalized_all.append(norm_item)
 
     avoid_clean = [str(g).strip() for g in (avoid_genres or ()) if str(g or "").strip()]
-    active_genre = str(genre or "").strip() or None
+    selected_genres = _parse_selected_genres(genre, genres)
+    active_genres: List[str] = list(selected_genres)
+    active_genre_mode = "all"
     active_region_raw = str(region or "").strip()
     active_region = None if normalize_plain(active_region_raw) in _NO_REGION_VALUES else active_region_raw
     active_budget = str(time_budget or "any").strip().lower() or "any"
@@ -540,7 +671,7 @@ def query_dramas(
 
     has_structured = any(
         [
-            active_genre is not None,
+            bool(selected_genres),
             active_region is not None,
             active_rating is not None,
             active_votes is not None,
@@ -568,7 +699,9 @@ def query_dramas(
             pool,
             query_norm=query_norm,
             query_tokens=query_tokens,
-            genre=active_genre,
+            genre=None,
+            selected_genres=active_genres,
+            genre_match_mode=active_genre_mode,
             region=active_region,
             min_year=active_year,
             min_rating=active_rating,
@@ -580,7 +713,13 @@ def query_dramas(
     relaxed_steps: List[str] = []
 
     if not candidates and relax_filters:
-        if active_votes is not None:
+        if len(active_genres) > 1 and active_genre_mode == "all":
+            active_genre_mode = "any"
+            relaxed_steps.append(
+                f"kombinasi semua genre ({' & '.join(active_genres)}) menjadi salah satu genre"
+            )
+            candidates = _run_with_pool(safe_pool)
+        if not candidates and active_votes is not None:
             relaxed_steps.append(f"min_votes>={active_votes}")
             active_votes = None
             candidates = _run_with_pool(safe_pool)
@@ -596,9 +735,12 @@ def query_dramas(
             relaxed_steps.append(f"region='{active_region}'")
             active_region = None
             candidates = _run_with_pool(safe_pool)
-        if not candidates and active_genre is not None:
-            relaxed_steps.append(f"genre='{active_genre}'")
-            active_genre = None
+        if not candidates and active_genres:
+            if len(active_genres) > 1:
+                relaxed_steps.append(f"salah satu genre ({', '.join(active_genres)})")
+            else:
+                relaxed_steps.append(f"genre {active_genres[0]}")
+            active_genres = []
             candidates = _run_with_pool(safe_pool)
         if not candidates and active_budget != "any":
             relaxed_steps.append(f"time_budget='{active_budget}'")
@@ -654,6 +796,8 @@ def query_dramas(
             "source_row_count": len(normalized_all),
             "released_pool_count": len(released_pool),
             "avoid_genres_applied": avoid_clean,
+            "genres": selected_genres,
+            "genre_match_mode": active_genre_mode,
         },
     }
 
