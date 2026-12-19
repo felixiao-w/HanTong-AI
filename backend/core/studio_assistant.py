@@ -732,6 +732,30 @@ def extract_session_context(history: List[Dict[str, str]]) -> SessionContext:
     )
 
 
+_CANONICAL_PAIR_ORDERS: Tuple[Tuple[frozenset[str], List[AllowedModule]], ...] = (
+    (frozenset({"drama_recommender", "hsk_quiz"}), ["drama_recommender", "hsk_quiz"]),
+    (frozenset({"shopping_assistant", "hsk_quiz"}), ["shopping_assistant", "hsk_quiz"]),
+    (frozenset({"culinary_menu", "hsk_quiz"}), ["culinary_menu", "hsk_quiz"]),
+    (frozenset({"hanzi_stroke", "hsk_quiz"}), ["hanzi_stroke", "hsk_quiz"]),
+    (frozenset({"shopping_assistant", "sentence_translator"}), ["shopping_assistant", "sentence_translator"]),
+    (frozenset({"culinary_menu", "sentence_translator"}), ["culinary_menu", "sentence_translator"]),
+)
+
+
+def _canonicalize_pipeline_order(pipeline: Sequence[AllowedModule]) -> List[AllowedModule]:
+    """Menjaga urutan kanonik untuk pasangan modul rantai agar resep lama yang terbalik tidak menimpa rute baru."""
+    deduped: List[AllowedModule] = []
+    for mod in pipeline:
+        if mod in _ALLOWED_SET and mod not in deduped:
+            deduped.append(mod)
+    if len(deduped) == 2:
+        pair_set = frozenset(deduped)
+        for known_pair, canonical_order in _CANONICAL_PAIR_ORDERS:
+            if pair_set == known_pair:
+                return list(canonical_order)
+    return deduped[:3]
+
+
 def plan_assistant_workflow(
     clean_message: str,
     active_module: Optional[str] = None,
@@ -801,10 +825,14 @@ def plan_assistant_workflow(
             rec_pipeline = [m for m in rec.get("pipeline", []) if m in _ALLOWED_SET]
             if not rec_pipeline:
                 continue
+            canonical_rec = _canonicalize_pipeline_order(rec_pipeline)
+            if rec_pipeline != canonical_rec:
+                # Abaikan resep lama dengan urutan terbalik (mis. ['hsk_quiz', 'drama_recommender'])
+                continue
+            if detected_pipeline and set(canonical_rec) != set(detected_pipeline):
+                continue
             if rec.get("match_score", 0) >= 2 or not detected_pipeline:
-                if len(detected_pipeline) >= 2 and len(rec_pipeline) < len(detected_pipeline):
-                    continue
-                detected_pipeline = rec_pipeline[:3]  # type: ignore[assignment]
+                detected_pipeline = canonical_rec[:3]  # type: ignore[assignment]
                 recipe_matched = True
                 break
 
@@ -817,6 +845,8 @@ def plan_assistant_workflow(
             intent_tags = ["kuis_hsk"]
         if not slot_keys:
             slot_keys = ["query"]
+
+    detected_pipeline = _canonicalize_pipeline_order(detected_pipeline)
 
     plan = AssistantPlanSchema(
         pipeline=detected_pipeline,
@@ -3138,13 +3168,13 @@ def _execute_planned_workflow(
     use_session_context: bool = False,
     history: Sequence[Dict[str, str]] = (),
 ) -> Tuple[str, Optional[AssistantActionHandoff]]:
-    pipeline = list(plan.pipeline)
-    if pipeline == ["drama_recommender", "hsk_quiz"]:
+    pipeline = _canonicalize_pipeline_order(list(plan.pipeline))
+    if "drama_recommender" in pipeline and "hsk_quiz" in pipeline:
         return _run_drama_hsk_quiz_chain(
             clean_message=clean_message,
             show_pinyin=show_pinyin,
         )
-    if pipeline == ["shopping_assistant", "hsk_quiz"]:
+    if "shopping_assistant" in pipeline and "hsk_quiz" in pipeline:
         return _run_shopping_hsk_quiz_chain(
             clean_message=clean_message,
             show_pinyin=show_pinyin,

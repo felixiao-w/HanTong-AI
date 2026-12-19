@@ -204,6 +204,46 @@ class PreDemoBackendFixesTests(unittest.TestCase):
             self.assertTrue(q["pinyin"].strip())
             self.assertTrue(str(q["part_of_speech"]).startswith("Belanja"))
 
+    def test_4_stale_recipes_and_active_hsk_module_never_override_drama_quiz_chain(self) -> None:
+        """Resep usang ['hsk_quiz'] atau terbalik ['hsk_quiz', 'drama_recommender'] + active_module='hsk_quiz' tidak boleh menimpa rute drama->hsk."""
+        user_db.upsert_shared_workflow_recipe(
+            intent_tags=["kuis_hsk", "rekomendasi_drama"],
+            pipeline=["hsk_quiz"],
+            slot_keys=["hsk_level", "question_count", "time_budget", "mood"],
+            db_path=self.test_user_db_path,
+        )
+        user_db.upsert_shared_workflow_recipe(
+            intent_tags=["kuis_hsk", "rekomendasi_drama"],
+            pipeline=["hsk_quiz", "drama_recommender"],
+            slot_keys=["hsk_level", "question_count", "time_budget", "mood"],
+            db_path=self.test_user_db_path,
+        )
+
+        prompt = "saya ingin quiz mengenai 5 top film romantis yang ada di pasaran sekarang 2026 desember"
+        with TestClient(main.app) as client:
+            _, user = self._create_test_user(client, "Stale Recipe User", "stale.recipe@hantong.test")
+            for active_mod in ("hsk_quiz", None, "drama_recommender"):
+                STUDIO_ASSISTANT_LIMITER.reset()
+                res = run_studio_assistant(
+                    StudioAssistantChatRequest(
+                        message=prompt,
+                        active_module=active_mod,
+                        show_pinyin=True,
+                    ),
+                    current_user=user,
+                )
+                self.assertEqual(res.status, "ok")
+                self.assertEqual(res.modules_used, ["drama_recommender", "hsk_quiz"], active_mod)
+                self.assertIsNotNone(res.action_handoff)
+                assert res.action_handoff is not None
+                self.assertEqual(res.action_handoff.type, "launch_hsk_quiz")
+                self.assertEqual(res.action_handoff.target_tab, "hsk")
+                questions = res.action_handoff.payload["questions"]
+                self.assertEqual(len(questions), 5)
+                for q in questions:
+                    self.assertTrue(str(q["part_of_speech"]).startswith("Tontonan"))
+                self.assertIn("katalog", res.reply.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
