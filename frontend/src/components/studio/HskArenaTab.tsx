@@ -1,15 +1,15 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Search, X } from "lucide-react";
+import { ArrowLeft, RotateCcw, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircleIcon,
   ClockIcon,
-  RefreshIcon,
   TargetIcon,
 } from "@/components/Icons";
 import {
+  FormattedAiText,
   InspectHanziButton,
   StudioErrorBanner,
 } from "@/components/studio/StudioControls";
@@ -19,6 +19,14 @@ import {
   createHskSession,
   evaluateHskSession,
   getHskProgress,
+  type HskAnswerItem,
+  type HskEvaluateResponse,
+  type HskLevel,
+  type HskMode,
+  type HskPosFilter,
+  type HskProgressResponse,
+  type HskQuestionItem,
+  type HskSessionResponse,
 } from "@/lib/api";
 import {
   CARD_SPRING,
@@ -28,15 +36,6 @@ import {
   resultContainerVariants,
   resultUnfoldVariants,
 } from "@/lib/motion";
-import type {
-  HskAnswerItem,
-  HskEvaluateResponse,
-  HskLevel,
-  HskMode,
-  HskPosFilter,
-  HskProgressResponse,
-  HskSessionResponse,
-} from "@/types/api";
 
 interface HskArenaTabProps {
   showPinyin: boolean;
@@ -121,46 +120,38 @@ function formatAttemptTime(isoString: string): string {
 
 function getScoreTone(scorePercent: number): {
   dotClass: string;
-  pillClass: string;
   strokeColor: string;
   textClass: string;
-  label: string;
 } {
   if (scorePercent >= 80) {
     return {
       dotClass: "bg-emerald-500",
-      pillClass:
-        "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)]",
       strokeColor: "#10B981",
       textClass: "text-[var(--ok-text)]",
-      label: "Kuat",
     };
   }
   if (scorePercent >= 60) {
     return {
       dotClass: "bg-amber-500",
-      pillClass:
-        "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]",
       strokeColor: "#F59E0B",
       textClass: "text-[var(--warn-text)]",
-      label: "Cukup",
     };
   }
   return {
     dotClass: "bg-[var(--accent)]",
-    pillClass:
-      "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)]",
     strokeColor: "rgb(var(--mod-rgb))",
     textClass: "text-[var(--danger-text)]",
-    label: "Perlu Latihan",
   };
 }
 
 function getWrongBadgeClass(wrongCount: number): string {
   if (wrongCount >= 3) {
-    return "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)]";
+    return "text-[var(--danger-text)]";
   }
-  return "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]";
+  if (wrongCount === 2) {
+    return "text-[var(--warn-text)]";
+  }
+  return "text-[var(--text-secondary)]";
 }
 
 function AccuracyRingSvg({
@@ -232,6 +223,70 @@ function formatTimer(seconds: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+function getUniquePinyinVariants(variants?: string[]): string[] {
+  if (!Array.isArray(variants) || variants.length === 0) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of variants) {
+    const cleaned = typeof raw === "string" ? raw.trim() : "";
+    if (cleaned && !seen.has(cleaned)) {
+      seen.add(cleaned);
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
+function formatPinyinDisplay(pinyin?: string, variants?: string[]): string {
+  const uniqueVariants = getUniquePinyinVariants(variants);
+  if (uniqueVariants.length > 1) {
+    return uniqueVariants.join(" / ");
+  }
+  return (pinyin || uniqueVariants[0] || "").trim();
+}
+
+function hasDistinctEntry(hanzi: string, entry?: string): boolean {
+  const cleanEntry = (entry || "").trim();
+  return Boolean(cleanEntry && cleanEntry !== hanzi.trim());
+}
+
+function isCrossLevelLabel(levelLabel?: string, baseLevel?: string): boolean {
+  const cleanLabel = (levelLabel || "").trim();
+  if (!cleanLabel) {
+    return false;
+  }
+  if (/[（(]/.test(cleanLabel)) {
+    return true;
+  }
+  const cleanBase = (baseLevel || "").trim();
+  return Boolean(cleanBase && cleanLabel !== cleanBase);
+}
+
+function findMatchingQuestion(
+  questions: HskQuestionItem[] | undefined,
+  item: HskAnswerItem
+): HskQuestionItem | undefined {
+  if (!questions || questions.length === 0) {
+    return undefined;
+  }
+  const itemHanzi = item.hanzi.trim();
+  const itemDef = (item.definition || "").trim();
+  const itemCorrect = (item.correct_answer || "").trim();
+
+  return (
+    questions.find(
+      (q) => q.hanzi.trim() === itemHanzi && q.definition.trim() === itemDef
+    ) ??
+    questions.find(
+      (q) =>
+        q.hanzi.trim() === itemHanzi && q.correct_answer.trim() === itemCorrect
+    ) ??
+    questions.find((q) => q.hanzi.trim() === itemHanzi)
+  );
+}
+
 export function HskArenaTab({
   showPinyin,
   onModeChange,
@@ -301,6 +356,9 @@ export function HskArenaTab({
       questions: handoffSession.questions.map((q) => ({
         ...q,
         options: Array.isArray(q.options) ? [...q.options] : [],
+        pinyin_variants: Array.isArray(q.pinyin_variants)
+          ? [...q.pinyin_variants]
+          : undefined,
       })),
     };
 
@@ -564,7 +622,6 @@ export function HskArenaTab({
   const weakWordsCount = stats.total_weak_words;
   const showPlaceholder = isLoadingProgress && !progress;
   const hasAttempts = !showPlaceholder && stats.total_attempts > 0;
-  const avgTone = getScoreTone(stats.avg_score);
 
   const filteredWeakWords = useMemo(() => {
     const q = weakSearch.trim().toLowerCase();
@@ -591,6 +648,10 @@ export function HskArenaTab({
 
   const activeQuestion =
     phase === "playing" && session ? session.questions[currentIdx] : null;
+  const isExamMode = Boolean(session && session.session_meta.mode === "ujian");
+  const canShowPlayingPinyin = Boolean(
+    session && !isExamMode && session.session_meta.show_pinyin
+  );
   const isLastQuestion = Boolean(
     session && currentIdx >= session.questions.length - 1
   );
@@ -626,7 +687,6 @@ export function HskArenaTab({
               stats={stats}
               hasAttempts={hasAttempts}
               showPlaceholder={showPlaceholder}
-              avgTone={avgTone}
               weakWordsCount={weakWordsCount}
               isStarting={isStarting}
               startingTarget={startingTarget}
@@ -778,7 +838,7 @@ export function HskArenaTab({
                               {w.hanzi}
                             </span>
                             <span
-                              className={`font-mono-nums tabular-nums inline-flex h-6 items-center rounded-lg border px-2 text-xs font-semibold ${getWrongBadgeClass(
+                              className={`hsk-clear-tile font-mono-nums tabular-nums inline-flex h-6 items-center rounded-lg px-2 text-xs font-semibold ${getWrongBadgeClass(
                                 w.wrong_count
                               )}`}
                             >
@@ -797,7 +857,7 @@ export function HskArenaTab({
                                 </span>
                               )}
                               {w.level && (
-                                <span className="font-mono-nums inline-flex items-center rounded-md border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                                <span className="hsk-clear-tile font-mono-nums inline-flex items-center rounded-lg px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
                                   HSK {w.level}
                                 </span>
                               )}
@@ -961,192 +1021,282 @@ export function HskArenaTab({
             </div>
 
             {/* Kartu Tengah Lapang dengan Transisi Soal Horizontal */}
-            <div className="studio-sheet overflow-hidden p-6 sm:p-8 lg:p-10">
-              <AnimatePresence mode="wait" custom={questionDir} initial={false}>
-                <motion.div
-                  key={activeQuestion.id}
-                  custom={questionDir}
-                  variants={questionSlideVariants}
-                  initial="enter"
-                  animate="center"
-                  exit="exit"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="studio-micro-label">
-                      {activeQuestion.question_type === "hanzi_to_def"
-                        ? "Tebak Arti dari Hanzi"
-                        : activeQuestion.question_type === "def_to_hanzi"
-                        ? "Pilih Hanzi yang Tepat"
-                        : "Identifikasi Kelas Kata"}
-                    </span>
-                    <span className="font-mono-nums text-xs font-medium text-[var(--text-muted)]">
-                      {answeredCount}/{session.questions.length} dijawab
-                    </span>
-                  </div>
-
-                  {/* Hanzi Hero Serif */}
-                  {activeQuestion.question_type !== "def_to_hanzi" && (
-                    <div className="my-7 text-center">
-                      <p className="font-hanzi-display text-6xl font-bold tracking-tight text-[var(--text-primary)] lg:text-7xl">
-                        {activeQuestion.hanzi}
-                      </p>
-                      {session.session_meta.show_pinyin &&
-                        activeQuestion.pinyin && (
-                          <p
-                            style={{ color: "rgb(var(--mod-rgb))" }}
-                            className="font-mono-nums mt-3 text-base font-medium lg:text-lg"
-                          >
-                            {activeQuestion.pinyin}
-                          </p>
-                        )}
-                    </div>
-                  )}
-
-                  <p
-                    className={`font-hanzi-body text-lg font-semibold leading-relaxed text-[var(--text-primary)] lg:text-xl ${
-                      activeQuestion.question_type !== "def_to_hanzi"
-                        ? "text-center text-[var(--text-secondary)]"
-                        : "my-6"
-                    }`}
+            <div className="hsk-glass-liquid overflow-hidden p-6 sm:p-8 lg:p-10">
+              <div className="relative z-10">
+                <AnimatePresence mode="wait" custom={questionDir} initial={false}>
+                  <motion.div
+                    key={activeQuestion.id}
+                    custom={questionDir}
+                    variants={questionSlideVariants}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
                   >
-                    {activeQuestion.prompt}
-                  </p>
-
-                  {/* Tautan kecil Intip Hint (khusus Mode Latihan) */}
-                  {session.session_meta.mode === "latihan" && (
-                    <div className="mt-4 text-center">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setRevealedHints((prev) => ({
-                            ...prev,
-                            [activeQuestion.id]: !prev[activeQuestion.id],
-                          }))
-                        }
-                        className="rounded-sm text-sm font-medium text-[var(--text-muted)] underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
-                      >
-                        {revealedHints[activeQuestion.id]
-                          ? "Sembunyikan Hint"
-                          : "Intip Hint"}
-                      </button>
-
-                      {revealedHints[activeQuestion.id] && (
-                        <motion.p
-                          initial={{ opacity: 0, y: -4 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          className="mt-3 rounded-xl bg-[var(--warn-bg)] px-4 py-2.5 text-sm text-[var(--warn-text)]"
-                        >
-                          Pinyin:{" "}
-                          <span className="font-mono-nums font-semibold">
-                            {activeQuestion.pinyin || "-"}
-                          </span>
-                          {activeQuestion.hint ? ` · ${activeQuestion.hint}` : ""}
-                        </motion.p>
-                      )}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="studio-micro-label">
+                        {activeQuestion.question_type === "hanzi_to_def"
+                          ? "Tebak Arti dari Hanzi"
+                          : activeQuestion.question_type === "def_to_hanzi"
+                          ? "Pilih Hanzi yang Tepat"
+                          : "Identifikasi Kelas Kata"}
+                      </span>
+                      <span className="font-mono-nums text-xs font-medium text-[var(--text-muted)]">
+                        {answeredCount}/{session.questions.length} dijawab
+                      </span>
                     </div>
-                  )}
 
-                  {/* 4 Kartu Pilihan Jawaban dengan Pintasan 1-4 & Signature Outline */}
-                  <div className="mt-7 grid gap-3.5 sm:grid-cols-2">
-                    {activeQuestion.options.map((opt, optIdx) => {
-                      const userChoice = selectedAnswers[activeQuestion.id];
-                      const isSelected = userChoice === opt;
-                      const isLatihan =
-                        session.session_meta.mode === "latihan";
-                      const isAnswered = Boolean(userChoice);
-                      const isCorrectOption =
-                        opt === activeQuestion.correct_answer;
-                      const showFeedback = isLatihan && isAnswered;
-                      const lockedOption = isSubmitting || showFeedback;
+                    {/* Hanzi Hero Serif */}
+                    {activeQuestion.question_type !== "def_to_hanzi" && (
+                      <div className="my-7 text-center">
+                        <p className="font-hanzi-display text-6xl font-bold tracking-tight text-[var(--text-primary)] lg:text-7xl">
+                          {activeQuestion.hanzi}
+                        </p>
+                        {(() => {
+                          const playingPinyin = formatPinyinDisplay(
+                            activeQuestion.pinyin,
+                            activeQuestion.pinyin_variants
+                          );
+                          return canShowPlayingPinyin && playingPinyin ? (
+                            <p
+                              style={{ color: "rgb(var(--mod-rgb))" }}
+                              className="font-mono-nums mt-3 text-base font-medium lg:text-lg"
+                            >
+                              {playingPinyin}
+                            </p>
+                          ) : null;
+                        })()}
+                      </div>
+                    )}
 
-                      let optionSurfaceClass =
-                        "studio-interactive-card text-[var(--text-primary)]";
-                      if (showFeedback) {
-                        if (isCorrectOption) {
-                          optionSurfaceClass =
-                            "rounded-[20px] border border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)] transition-colors";
-                        } else if (isSelected) {
-                          optionSurfaceClass =
-                            "rounded-[20px] border border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)] transition-colors";
-                        } else {
-                          optionSurfaceClass =
-                            "rounded-[20px] border border-[var(--border-soft)] bg-transparent text-[var(--text-muted)] opacity-55 transition-colors";
-                        }
-                      }
+                    <p
+                      className={`font-hanzi-body text-lg font-semibold leading-relaxed text-[var(--text-primary)] lg:text-xl ${
+                        activeQuestion.question_type !== "def_to_hanzi"
+                          ? "text-center text-[var(--text-secondary)]"
+                          : "my-6"
+                      }`}
+                    >
+                      {activeQuestion.prompt}
+                    </p>
 
-                      return (
-                        <motion.button
-                          key={`${activeQuestion.id}-${optIdx}`}
+                    {/* Tautan kecil Intip Hint (khusus Mode Latihan, tidak pernah muncul di Ujian) */}
+                    {!isExamMode && session.session_meta.mode === "latihan" && (
+                      <div className="mt-4 text-center">
+                        <button
                           type="button"
-                          disabled={lockedOption}
-                          data-selected={
-                            isSelected && !showFeedback ? "true" : undefined
-                          }
-                          whileTap={!lockedOption ? { scale: 0.985 } : undefined}
-                          transition={CARD_SPRING}
                           onClick={() =>
-                            setSelectedAnswers((prev) => ({
+                            setRevealedHints((prev) => ({
                               ...prev,
-                              [activeQuestion.id]: opt,
+                              [activeQuestion.id]: !prev[activeQuestion.id],
                             }))
                           }
-                          className={`flex items-center gap-3.5 px-4 py-4 text-left text-[15px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] lg:text-base ${optionSurfaceClass}`}
+                          className="rounded-sm text-sm font-medium text-[var(--text-muted)] underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
                         >
-                          <kbd
-                            style={
-                              isSelected && !showFeedback
-                                ? {
-                                    borderColor: "rgba(var(--mod-rgb), 0.55)",
-                                    color: "rgb(var(--mod-rgb))",
-                                  }
-                                : undefined
-                            }
-                            className="font-mono-nums inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--text-secondary)]"
-                          >
-                            {optIdx + 1}
-                          </kbd>
-                          <span className="font-hanzi-body font-medium leading-snug">
-                            {opt}
-                          </span>
-                        </motion.button>
-                      );
-                    })}
-                  </div>
+                          {revealedHints[activeQuestion.id]
+                            ? "Sembunyikan Hint"
+                            : "Intip Hint"}
+                        </button>
 
-                  {/* Umpan balik langsung Mode Latihan */}
-                  {session.session_meta.mode === "latihan" &&
-                    selectedAnswers[activeQuestion.id] && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={CARD_SPRING}
-                        className={`mt-5 rounded-xl border px-4 py-3.5 text-sm ${
-                          selectedAnswers[activeQuestion.id] ===
-                          activeQuestion.correct_answer
-                            ? "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)]"
-                            : "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)]"
-                        }`}
-                      >
-                        <p className="font-semibold">
-                          {selectedAnswers[activeQuestion.id] ===
-                          activeQuestion.correct_answer
-                            ? "Benar!"
-                            : `Kurang tepat. Jawaban benar: ${activeQuestion.correct_answer}`}
-                        </p>
-                        <p className="font-hanzi-body mt-1 text-[var(--text-secondary)]">
-                          {activeQuestion.hanzi} (
-                          <span className="font-mono-nums">
-                            {activeQuestion.pinyin}
-                          </span>
-                          ) — {activeQuestion.definition}
-                        </p>
-                      </motion.div>
+                        {revealedHints[activeQuestion.id] &&
+                          (() => {
+                            const hintPinyin = formatPinyinDisplay(
+                              activeQuestion.pinyin,
+                              activeQuestion.pinyin_variants
+                            );
+                            const rawHint = (activeQuestion.hint || "").trim();
+                            const extraHintText =
+                              rawHint && !/^pinyin\s*:/i.test(rawHint)
+                                ? rawHint
+                                : "";
+                            const hintExtras: string[] = [];
+                            if (
+                              hasDistinctEntry(
+                                activeQuestion.hanzi,
+                                activeQuestion.entry
+                              )
+                            ) {
+                              hintExtras.push(
+                                `Memiliki homograf (${activeQuestion.entry})`
+                              );
+                            } else if (activeQuestion.homograph) {
+                              hintExtras.push("Memiliki homograf");
+                            }
+                            if (activeQuestion.is_multi_pos) {
+                              hintExtras.push("Multi kelas kata");
+                            }
+                            if (
+                              isCrossLevelLabel(
+                                activeQuestion.level_label,
+                                activeQuestion.level
+                              )
+                            ) {
+                              hintExtras.push(
+                                `Lintas level: HSK ${activeQuestion.level_label}`
+                              );
+                            }
+
+                            return (
+                              <motion.div
+                                initial={{ opacity: 0, y: -4 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                className="mt-3 rounded-xl border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-2.5 text-sm text-[var(--warn-text)]"
+                              >
+                                <p>
+                                  Pinyin:{" "}
+                                  <span className="font-mono-nums font-semibold">
+                                    {hintPinyin || "-"}
+                                  </span>
+                                  {extraHintText ? ` · ${extraHintText}` : ""}
+                                </p>
+                                {hintExtras.length > 0 && (
+                                  <p className="mt-1 text-xs opacity-90">
+                                    {hintExtras.join(" · ")}
+                                  </p>
+                                )}
+                              </motion.div>
+                            );
+                          })()}
+                      </div>
                     )}
-                </motion.div>
-              </AnimatePresence>
+
+                    {/* 4 Kartu Pilihan Jawaban dengan Pintasan 1-4 & Signature Outline */}
+                    <div className="mt-7 grid gap-3.5 sm:grid-cols-2">
+                      {activeQuestion.options.map((opt, optIdx) => {
+                        const userChoice = selectedAnswers[activeQuestion.id];
+                        const isSelected = userChoice === opt;
+                        const isLatihan =
+                          session.session_meta.mode === "latihan";
+                        const isAnswered = Boolean(userChoice);
+                        const isCorrectOption =
+                          opt === activeQuestion.correct_answer;
+                        const showFeedback = isLatihan && isAnswered;
+                        const lockedOption = isSubmitting || showFeedback;
+
+                        let optionSurfaceClass =
+                          "hsk-clear-tile rounded-[20px] text-[var(--text-primary)]";
+                        if (showFeedback) {
+                          if (isCorrectOption) {
+                            optionSurfaceClass =
+                              "rounded-[20px] border border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)] transition-colors";
+                          } else if (isSelected) {
+                            optionSurfaceClass =
+                              "rounded-[20px] border border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)] transition-colors";
+                          } else {
+                            optionSurfaceClass =
+                              "rounded-[20px] border border-[var(--border-soft)] bg-transparent text-[var(--text-muted)] opacity-55 transition-colors";
+                          }
+                        }
+
+                        return (
+                          <motion.button
+                            key={`${activeQuestion.id}-${optIdx}`}
+                            type="button"
+                            disabled={lockedOption}
+                            data-selected={
+                              isSelected && !showFeedback ? "true" : undefined
+                            }
+                            whileTap={!lockedOption ? { scale: 0.985 } : undefined}
+                            transition={CARD_SPRING}
+                            onClick={() =>
+                              setSelectedAnswers((prev) => ({
+                                ...prev,
+                                [activeQuestion.id]: opt,
+                              }))
+                            }
+                            className={`flex items-center gap-3.5 px-4 py-4 text-left text-[15px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] lg:text-base ${optionSurfaceClass}`}
+                          >
+                            <kbd
+                              style={
+                                isSelected && !showFeedback
+                                  ? {
+                                      borderColor: "rgba(var(--mod-rgb), 0.55)",
+                                      color: "rgb(var(--mod-rgb))",
+                                    }
+                                  : undefined
+                              }
+                              className="font-mono-nums inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--text-secondary)]"
+                            >
+                              {optIdx + 1}
+                            </kbd>
+                            <span className="font-hanzi-body font-medium leading-snug">
+                              {opt}
+                            </span>
+                          </motion.button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Umpan balik langsung Mode Latihan */}
+                    {!isExamMode &&
+                      session.session_meta.mode === "latihan" &&
+                      selectedAnswers[activeQuestion.id] && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={CARD_SPRING}
+                          className={`mt-5 rounded-xl border px-4 py-3.5 text-sm ${
+                            selectedAnswers[activeQuestion.id] ===
+                            activeQuestion.correct_answer
+                              ? "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)]"
+                              : "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)]"
+                          }`}
+                        >
+                          <p className="font-semibold">
+                            {selectedAnswers[activeQuestion.id] ===
+                            activeQuestion.correct_answer
+                              ? "Benar!"
+                              : `Kurang tepat. Jawaban benar: ${activeQuestion.correct_answer}`}
+                          </p>
+                          <p className="font-hanzi-body mt-1 text-[var(--text-secondary)]">
+                            {activeQuestion.hanzi} (
+                            <span className="font-mono-nums">
+                              {formatPinyinDisplay(
+                                activeQuestion.pinyin,
+                                activeQuestion.pinyin_variants
+                              )}
+                            </span>
+                            ) — {activeQuestion.definition}
+                          </p>
+                          {(hasDistinctEntry(
+                            activeQuestion.hanzi,
+                            activeQuestion.entry
+                          ) ||
+                            isCrossLevelLabel(
+                              activeQuestion.level_label,
+                              activeQuestion.level
+                            ) ||
+                            activeQuestion.is_multi_pos) && (
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                              {hasDistinctEntry(
+                                activeQuestion.hanzi,
+                                activeQuestion.entry
+                              ) && (
+                                <span className="rounded-md border border-[var(--border-soft)] px-2 py-0.5 font-semibold text-[var(--text-primary)]">
+                                  Homograf: {activeQuestion.entry}
+                                </span>
+                              )}
+                              {isCrossLevelLabel(
+                                activeQuestion.level_label,
+                                activeQuestion.level
+                              ) && (
+                                <span className="font-mono-nums rounded-md border border-[var(--border-soft)] px-2 py-0.5 font-medium text-[var(--text-secondary)]">
+                                  Lintas Level: HSK {activeQuestion.level_label}
+                                </span>
+                              )}
+                              {activeQuestion.is_multi_pos && (
+                                <span className="rounded-md border border-[var(--border-soft)] px-2 py-0.5 font-medium text-[var(--text-secondary)]">
+                                  Multi Kelas Kata
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </motion.div>
+                      )}
+                  </motion.div>
+                </AnimatePresence>
+              </div>
             </div>
 
-            {/* Kontrol Navigasi Bawah (Pola 2: Satu Tombol Utama Dinamis h-11) */}
+            {/* Kontrol Navigasi Bawah (Paritas Tinggi h-11) */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 text-sm">
                 <button
@@ -1156,7 +1306,7 @@ export function HskArenaTab({
                     setQuestionDir(-1);
                     setCurrentIdx((i) => Math.max(0, i - 1));
                   }}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:pointer-events-none disabled:opacity-40"
+                  className="hsk-clear-tile inline-flex h-11 items-center gap-1.5 rounded-[14px] px-4 font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:pointer-events-none disabled:opacity-40"
                 >
                   &larr; Sebelumnya
                 </button>
@@ -1218,193 +1368,324 @@ export function HskArenaTab({
             >
               {/* Kartu Skor */}
               <motion.div variants={resultUnfoldVariants}>
-                {(() => {
-                  const evalTone = getScoreTone(evaluation.score_percent);
-                  return (
-                    <div className="studio-glass-accent-ribbon flex flex-wrap items-center justify-between gap-5 p-6 lg:p-8">
-                      <div className="flex items-center gap-5">
-                        <AccuracyRingSvg percent={evaluation.score_percent} />
-                        <div>
-                          <div className="flex items-center gap-2.5">
-                            <span className="studio-micro-label">Skor Sesi</span>
-                            <span
-                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${evalTone.pillClass}`}
-                            >
-                              <span
-                                aria-hidden="true"
-                                className={`h-1.5 w-1.5 rounded-full ${evalTone.dotClass}`}
-                              />
-                              <span>{evalTone.label}</span>
-                            </span>
-                          </div>
-                          <p className="font-mono-nums tabular-nums mt-1 text-4xl font-bold tracking-tight text-[var(--text-primary)] lg:text-5xl">
-                            {evaluation.score_percent.toFixed(1)}%
-                          </p>
-                          <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
-                            <span className="font-mono-nums tabular-nums font-semibold text-[var(--ok-text)]">
-                              {evaluation.correct_count} benar
-                            </span>{" "}
-                            &bull;{" "}
-                            <span className="font-mono-nums tabular-nums font-semibold text-[var(--danger-text)]">
-                              {evaluation.wrong_count} salah
-                            </span>{" "}
-                            dari{" "}
-                            <span className="font-mono-nums tabular-nums">
-                              {evaluation.total_questions}
-                            </span>{" "}
-                            soal
-                          </p>
-                        </div>
+                <div className="hsk-glass-liquid hsk-glass-liquid-accent p-6 lg:p-8">
+                  <div className="relative z-10 flex flex-wrap items-center justify-between gap-5">
+                    <div className="flex items-center gap-5">
+                      <AccuracyRingSvg percent={evaluation.score_percent} />
+                      <div>
+                        <span className="studio-micro-label">Skor Sesi</span>
+                        <p className="font-mono-nums tabular-nums mt-1 text-4xl font-bold tracking-tight text-[var(--text-primary)] lg:text-5xl">
+                          {evaluation.score_percent.toFixed(1)}%
+                        </p>
+                        <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
+                          <span className="font-mono-nums tabular-nums font-semibold text-[var(--ok-text)]">
+                            {evaluation.correct_count} benar
+                          </span>{" "}
+                          &bull;{" "}
+                          <span className="font-mono-nums tabular-nums font-semibold text-[var(--danger-text)]">
+                            {evaluation.wrong_count} salah
+                          </span>{" "}
+                          dari{" "}
+                          <span className="font-mono-nums tabular-nums">
+                            {evaluation.total_questions}
+                          </span>{" "}
+                          soal
+                        </p>
                       </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={isStarting}
+                        onClick={() => setPhase("config")}
+                        className="hsk-clear-tile inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)] disabled:pointer-events-none disabled:opacity-45"
+                      >
+                        <ArrowLeft aria-hidden="true" className="h-4 w-4 shrink-0" />
+                        <span>Kembali ke Pengaturan</span>
+                      </button>
 
                       <StatefulActionButton
                         type="button"
                         variant="primary"
                         size="lg"
-                        icon={<RefreshIcon className="h-4 w-4" />}
-                        onClick={() => setPhase("config")}
+                        disabled={isStarting}
+                        isLoading={isStarting && startingTarget === "normal"}
+                        loadingText="Menyiapkan..."
+                        icon={<RotateCcw className="h-4 w-4" />}
+                        onClick={() => void handleStartSession(false)}
                       >
-                        Mulai Sesi Baru
+                        Ulangi Kuis
                       </StatefulActionButton>
                     </div>
-                  );
-                })()}
+                  </div>
+                </div>
               </motion.div>
 
               {/* Blok Evaluasi & Saran Latihan */}
               <motion.div variants={resultUnfoldVariants}>
-                <div className="studio-pastel-card p-6 lg:p-7">
-                  <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                    Evaluasi &amp; Saran Latihan
-                  </h3>
-                  <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-[var(--text-primary)] lg:text-[15px]">
-                    {evaluation.ai_feedback}
-                  </p>
+                <div className="hsk-glass-liquid hsk-glass-liquid-accent p-6 lg:p-7">
+                  <div className="relative z-10">
+                    <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                      Evaluasi &amp; Saran Latihan
+                    </h3>
+                    <FormattedAiText
+                      text={evaluation.ai_feedback}
+                      className="mt-3 text-sm leading-relaxed text-[var(--text-primary)] lg:text-[15px]"
+                    />
 
-                  {evaluation.weakness_summary.dominant_weak_pos && (
-                    <p className="mt-3.5 text-sm text-[var(--text-secondary)]">
-                      <span className="font-semibold text-[var(--text-primary)]">
-                        Pola Kelemahan Utama:
-                      </span>{" "}
-                      {evaluation.weakness_summary.dominant_weak_pos}
-                    </p>
-                  )}
-
-                  {evaluation.weakness_summary.homograph_notes.length > 0 && (
-                    <div className="mt-4 border-t border-[var(--border-soft)] pt-4 text-sm">
-                      <p className="font-semibold text-[var(--text-primary)]">
-                        Catatan Homograf (Lafal Ganda):
+                    {evaluation.weakness_summary.dominant_weak_pos && (
+                      <p className="mt-3.5 text-sm text-[var(--text-secondary)]">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          Pola Kelemahan Utama:
+                        </span>{" "}
+                        {evaluation.weakness_summary.dominant_weak_pos}
                       </p>
-                      <ul className="mt-1.5 space-y-1 text-[var(--text-secondary)]">
-                        {evaluation.weakness_summary.homograph_notes.map(
-                          (note) => (
-                            <li
-                              key={note.hanzi}
-                              className="font-hanzi-body text-base"
-                            >
-                              <strong style={{ color: "rgb(var(--mod-rgb))" }}>
-                                {note.hanzi}
-                              </strong>
-                              :{" "}
-                              <span className="font-mono-nums text-sm">
-                                {note.readings.join(" · ")}
-                              </span>
-                            </li>
+                    )}
+
+                    {evaluation.weakness_summary.homograph_notes.length > 0 && (
+                      <div className="mt-4 border-t border-[var(--border-soft)] pt-4 text-sm">
+                        <p className="font-semibold text-[var(--text-primary)]">
+                          Catatan Homograf &amp; Lintas Level:
+                        </p>
+                        <ul className="mt-2.5 space-y-2 text-[var(--text-secondary)]">
+                          {evaluation.weakness_summary.homograph_notes.map(
+                            (note) => {
+                              const distinctEntries = (
+                                note.entries || []
+                              ).filter(
+                                (entryText) =>
+                                  entryText &&
+                                  entryText.trim() !== note.hanzi.trim()
+                              );
+                              const levelLabels = (
+                                note.level_labels || []
+                              ).filter(Boolean);
+                              const isCross =
+                                Boolean(note.is_cross_level) ||
+                                levelLabels.some((lbl) =>
+                                  isCrossLevelLabel(lbl)
+                                ) ||
+                                levelLabels.length > 1;
+                              const isHomo =
+                                Boolean(note.is_homograph) ||
+                                distinctEntries.length > 0 ||
+                                note.entries_count > 1;
+
+                              return (
+                                <li
+                                  key={note.hanzi}
+                                  className="hsk-clear-tile rounded-2xl px-4 py-3"
+                                >
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <strong
+                                      style={{ color: "rgb(var(--mod-rgb))" }}
+                                      className="font-hanzi-body text-base font-bold"
+                                    >
+                                      {note.hanzi}
+                                    </strong>
+                                    {distinctEntries.length > 0 && (
+                                      <span className="font-hanzi-body rounded-md border border-[var(--border-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--text-primary)]">
+                                        {distinctEntries.join(" / ")}
+                                      </span>
+                                    )}
+                                    {isHomo && (
+                                      <span
+                                        style={{
+                                          borderColor:
+                                            "rgba(var(--mod-rgb), 0.35)",
+                                          backgroundColor:
+                                            "rgba(var(--mod-rgb), 0.10)",
+                                          color: "rgb(var(--mod-rgb))",
+                                        }}
+                                        className="rounded-md border px-2 py-0.5 text-[11px] font-semibold"
+                                      >
+                                        Homograf
+                                      </span>
+                                    )}
+                                    {levelLabels.length > 0 && (
+                                      <span
+                                        className={`font-mono-nums rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                                          isCross
+                                            ? "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]"
+                                            : "border-[var(--border-soft)] text-[var(--text-secondary)]"
+                                        }`}
+                                      >
+                                        {isCross ? "Lintas Level: " : "HSK "}
+                                        {levelLabels.join(", ")}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="font-mono-nums mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
+                                    {note.readings.join(" · ")}
+                                  </p>
+                                </li>
+                              );
+                            }
+                          )}
+                        </ul>
+                      </div>
+                    )}
+
+                    {evaluation.weakness_summary.recommended_hanzi_drill.length >
+                      0 && (
+                      <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-[var(--border-soft)] pt-4 text-sm">
+                        <span className="text-[var(--text-muted)]">
+                          Bedah cepat:
+                        </span>
+                        {evaluation.weakness_summary.recommended_hanzi_drill.map(
+                          (ch) => (
+                            <InspectHanziButton
+                              key={ch}
+                              label={ch}
+                              compact
+                              onClick={() => onInspectHanzi(ch)}
+                              className="font-hanzi-body text-sm font-semibold"
+                            />
                           )
                         )}
-                      </ul>
-                    </div>
-                  )}
-
-                  {evaluation.weakness_summary.recommended_hanzi_drill.length >
-                    0 && (
-                    <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-[var(--border-soft)] pt-4 text-sm">
-                      <span className="text-[var(--text-muted)]">
-                        Bedah cepat:
-                      </span>
-                      {evaluation.weakness_summary.recommended_hanzi_drill.map(
-                        (ch) => (
-                          <InspectHanziButton
-                            key={ch}
-                            label={ch}
-                            compact
-                            onClick={() => onInspectHanzi(ch)}
-                            className="font-hanzi-body text-sm font-semibold"
-                          />
-                        )
-                      )}
-                    </div>
-                  )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </motion.div>
 
               {/* Review Jawaban Salah */}
               <motion.div variants={resultUnfoldVariants}>
-                <div className="studio-sheet space-y-4 p-6 lg:p-7">
-                  <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
-                      Review Jawaban Salah
-                    </h3>
-                    <span className="font-mono-nums tabular-nums inline-flex h-6 items-center rounded-lg border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-2.5 text-xs font-semibold text-[var(--text-secondary)]">
-                      {evaluation.wrong_items.length} item
-                    </span>
-                  </div>
-
-                  {evaluation.wrong_items.length === 0 ? (
-                    <p className="rounded-xl border border-[var(--ok-border)] bg-[var(--ok-bg)] px-4 py-3 text-sm font-medium text-[var(--ok-text)]">
-                      Sempurna — seluruh jawaban Anda benar pada sesi ini.
-                    </p>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {evaluation.wrong_items.map((item, idx) => (
-                        <div
-                          key={`${item.hanzi}-${idx}`}
-                          tabIndex={0}
-                          className="studio-glass-row flex flex-col gap-3 px-4 py-4 focus-visible:outline-none sm:flex-row sm:items-center sm:justify-between sm:px-5"
-                        >
-                          <div className="flex min-w-0 flex-1 items-start gap-3.5">
-                            <span className="studio-hanzi-tile font-hanzi-display inline-flex h-12 min-w-[48px] shrink-0 items-center justify-center rounded-xl px-2.5 text-xl font-semibold text-[var(--text-primary)]">
-                              {item.hanzi}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                {item.pinyin && (
-                                  <span
-                                    style={{ color: "rgb(var(--mod-rgb))" }}
-                                    className="font-mono-nums text-xs font-semibold"
-                                  >
-                                    {item.pinyin}
-                                  </span>
-                                )}
-                                {item.part_of_speech && (
-                                  <span className="rounded-md border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">
-                                    {item.part_of_speech}
-                                  </span>
-                                )}
-                              </div>
-                              <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">
-                                {item.definition}
-                              </p>
-                              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-                                <span className="font-medium text-[var(--danger-text)]">
-                                  Anda: {item.user_answer || "(Kosong)"}
-                                </span>
-                                <span className="font-semibold text-[var(--ok-text)]">
-                                  Benar: {item.correct_answer}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <InspectHanziButton
-                            label="Bedah Goresan"
-                            compact
-                            onClick={() => onInspectHanzi(item.hanzi)}
-                          />
-                        </div>
-                      ))}
+                <div className="hsk-glass-liquid p-6 lg:p-7">
+                  <div className="relative z-10 space-y-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
+                        Review Jawaban Salah
+                      </h3>
+                      <span className="hsk-clear-tile font-mono-nums tabular-nums inline-flex h-6 items-center rounded-lg px-2.5 text-xs font-semibold text-[var(--text-secondary)]">
+                        {evaluation.wrong_items.length} item
+                      </span>
                     </div>
-                  )}
+
+                    {evaluation.wrong_items.length === 0 ? (
+                      <p className="rounded-xl border border-[var(--ok-border)] bg-[var(--ok-bg)] px-4 py-3 text-sm font-medium text-[var(--ok-text)]">
+                        Sempurna — seluruh jawaban Anda benar pada sesi ini.
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {evaluation.wrong_items.map((item, idx) => {
+                          const matchedQuestion = findMatchingQuestion(
+                            session?.questions,
+                            item
+                          );
+                          const entryVal = item.entry ?? matchedQuestion?.entry;
+                          const homographVal =
+                            item.homograph ?? matchedQuestion?.homograph;
+                          const levelLabelVal =
+                            item.level_label ?? matchedQuestion?.level_label;
+                          const isMultiPos = Boolean(
+                            item.is_multi_pos ?? matchedQuestion?.is_multi_pos
+                          );
+                          const pinyinVariants =
+                            item.pinyin_variants ??
+                            matchedQuestion?.pinyin_variants;
+                          const displayPinyin = formatPinyinDisplay(
+                            item.pinyin,
+                            pinyinVariants
+                          );
+                          const showDistinctEntry = hasDistinctEntry(
+                            item.hanzi,
+                            entryVal
+                          );
+                          const showCrossLevel = isCrossLevelLabel(
+                            levelLabelVal,
+                            item.level
+                          );
+
+                          return (
+                            <div
+                              key={`${item.hanzi}-${idx}`}
+                              tabIndex={0}
+                              className="hsk-clear-tile flex flex-col gap-3 rounded-2xl px-4 py-4 focus-visible:outline-none sm:flex-row sm:items-center sm:justify-between sm:px-5"
+                            >
+                              <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                                <span className="studio-hanzi-tile font-hanzi-display inline-flex h-12 min-w-[48px] shrink-0 items-center justify-center rounded-xl px-2.5 text-xl font-semibold text-[var(--text-primary)]">
+                                  {item.hanzi}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {displayPinyin && (
+                                      <span
+                                        style={{ color: "rgb(var(--mod-rgb))" }}
+                                        className="font-mono-nums text-xs font-semibold"
+                                      >
+                                        {displayPinyin}
+                                      </span>
+                                    )}
+                                    {item.part_of_speech && (
+                                      <span className="rounded-md border border-[var(--border-soft)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]">
+                                        {item.part_of_speech}
+                                      </span>
+                                    )}
+                                    {showDistinctEntry ? (
+                                      <span
+                                        style={{
+                                          borderColor:
+                                            "rgba(var(--mod-rgb), 0.35)",
+                                          backgroundColor:
+                                            "rgba(var(--mod-rgb), 0.10)",
+                                          color: "rgb(var(--mod-rgb))",
+                                        }}
+                                        className="font-hanzi-body rounded-md border px-1.5 py-0.5 text-[11px] font-semibold"
+                                      >
+                                        Entri: {entryVal}
+                                      </span>
+                                    ) : homographVal ? (
+                                      <span
+                                        style={{
+                                          borderColor:
+                                            "rgba(var(--mod-rgb), 0.35)",
+                                          backgroundColor:
+                                            "rgba(var(--mod-rgb), 0.10)",
+                                          color: "rgb(var(--mod-rgb))",
+                                        }}
+                                        className="rounded-md border px-1.5 py-0.5 text-[11px] font-semibold"
+                                      >
+                                        Homograf
+                                      </span>
+                                    ) : null}
+                                    {showCrossLevel && (
+                                      <span className="font-mono-nums rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--warn-text)]">
+                                        Lintas Level: {levelLabelVal}
+                                      </span>
+                                    )}
+                                    {isMultiPos && (
+                                      <span className="rounded-md border border-[var(--border-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                                        Multi Kelas Kata
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">
+                                    {item.definition}
+                                  </p>
+                                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                                    <span className="font-medium text-[var(--danger-text)]">
+                                      Anda: {item.user_answer || "(Kosong)"}
+                                    </span>
+                                    <span className="font-semibold text-[var(--ok-text)]">
+                                      Benar: {item.correct_answer}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <InspectHanziButton
+                                label="Bedah Goresan"
+                                compact
+                                onClick={() => onInspectHanzi(item.hanzi)}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </motion.div>
 
@@ -1439,8 +1720,8 @@ function HskProgressRibbon({
 
   if (showPlaceholder) {
     return (
-      <div className="studio-glass-accent-ribbon p-6 lg:p-7">
-        <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+      <div className="hsk-glass-liquid hsk-glass-liquid-accent p-6 lg:p-7">
+        <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="flex items-center gap-4">
             <div className="studio-shimmer h-[68px] w-[68px] shrink-0 rounded-full" />
             <div className="space-y-2">
@@ -1466,8 +1747,8 @@ function HskProgressRibbon({
     : "Mulai sesi pertama untuk melacak progres Anda";
 
   return (
-    <div className="studio-glass-accent-ribbon p-6 lg:p-7">
-      <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+    <div className="hsk-glass-liquid hsk-glass-liquid-accent p-6 lg:p-7">
+      <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
         <div className="flex items-center gap-4 sm:gap-5">
           <AccuracyRingSvg percent={stats.avg_score} hasData={hasAttempts} />
           <div className="min-w-0">
@@ -1631,7 +1912,6 @@ interface HskTopSharedProps {
   stats: HskProgressResponse["stats"];
   hasAttempts: boolean;
   showPlaceholder: boolean;
-  avgTone: ReturnType<typeof getScoreTone>;
   weakWordsCount: number;
   isStarting: boolean;
   startingTarget: "normal" | "weak" | null;
@@ -1650,7 +1930,6 @@ function HskConfigTopBento({
   stats,
   hasAttempts,
   showPlaceholder,
-  avgTone,
   weakWordsCount,
   isStarting,
   startingTarget,
@@ -1740,24 +2019,18 @@ function HskConfigTopBento({
               size={80}
             />
             <div className="min-w-0">
-              <p
-                className={`text-base font-semibold tracking-tight ${
-                  hasAttempts
-                    ? avgTone.textClass
-                    : "text-[var(--text-primary)]"
-                }`}
-              >
+              <p className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
                 {showPlaceholder
                   ? "Memuat..."
                   : hasAttempts
-                  ? avgTone.label
+                  ? "Akurasi Keseluruhan"
                   : "Belum ada sesi"}
               </p>
               <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                 {showPlaceholder
                   ? "Mengambil data progres Anda"
                   : hasAttempts
-                  ? "Rata-rata akurasi dari seluruh sesi"
+                  ? "Rata-rata dari seluruh sesi"
                   : "Mulai sesi pertama untuk melacak akurasi"}
               </p>
             </div>
@@ -1792,20 +2065,9 @@ function HskConfigTopBento({
         </div>
 
         <div className="relative z-10 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[var(--text-secondary)]">
-              Perlu Dilatih Ulang
-            </span>
-            <span
-              className={`font-mono-nums tabular-nums inline-flex h-6 min-w-[28px] items-center justify-center rounded-lg border px-2 text-xs font-semibold ${
-                !showPlaceholder && weakWordsCount > 0
-                  ? "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)]"
-                  : "border-[var(--border-soft)] bg-[var(--bg-subtle)] text-[var(--text-muted)]"
-              }`}
-            >
-              {showPlaceholder ? "—" : weakWordsCount}
-            </span>
-          </div>
+          <p className="text-xs font-medium text-[var(--text-secondary)]">
+            Perlu Dilatih Ulang
+          </p>
 
           <StatefulActionButton
             type="button"

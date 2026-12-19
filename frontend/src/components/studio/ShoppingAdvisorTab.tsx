@@ -4,18 +4,26 @@ import { motion } from "framer-motion";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { ShieldIcon, ShoppingBagIcon, StarIcon } from "@/components/Icons";
 import {
+  containsCjk,
+  extractCjkOnly,
+  FormattedAiText,
+  InspectHanziButton,
   RelaxedNoticeBanner,
   StudioEmptyState,
   StudioErrorBanner,
   StudioHistoryBar,
   StudioLoadingCard,
-  StudioPresetStrip,
   StudioSegmentedControl,
 } from "@/components/studio/StudioControls";
 import { StatefulActionButton } from "@/components/ui/stateful-action-button";
 import {
   adviseShoppingStudio,
   ApiError,
+  type ShoppingAdviseRequest,
+  type ShoppingAdviseResponse,
+  type ShoppingMode,
+  type ShoppingPriority,
+  type ShoppingProductItem,
   type StudioModuleHistoryDetail,
 } from "@/lib/api";
 import {
@@ -23,53 +31,145 @@ import {
   resultContainerVariants,
   resultUnfoldVariants,
 } from "@/lib/motion";
-import type {
-  ShoppingAdviseRequest,
-  ShoppingAdviseResponse,
-  ShoppingMode,
-  ShoppingPriority,
-  ShoppingProductItem,
-} from "@/types/api";
 
 interface ShoppingAdvisorTabProps {
   onUnauthorized: () => void;
+  showPinyin?: boolean;
+  onInspectHanzi?: (chars: string) => void;
 }
 
 const BUDGET_PRESETS = [50, 100, 150, 250, 500];
 
 const CATEGORY_OPTIONS = [
-  "Elektronik",
-  "Rumah Tangga",
-  "Alat Tulis",
-  "Makanan",
-  "Aksesori",
-  "Buku",
+  { value: "Elektronik", label: "Elektronik" },
+  { value: "Fashion", label: "Fashion" },
+  { value: "Rumah Tangga", label: "Rumah Tangga" },
+  { value: "Kecantikan", label: "Kecantikan" },
+  { value: "Alat Tulis", label: "Alat Tulis" },
+  { value: "Olahraga", label: "Olahraga" },
+  { value: "Mainan", label: "Mainan" },
+  { value: "Hewan Peliharaan", label: "Hewan Peliharaan" },
+  { value: "Otomotif", label: "Otomotif" },
 ];
 
+const CATEGORY_RESTORE_ALIASES: Record<string, string> = {
+  elektronik: "Elektronik",
+  electronics: "Elektronik",
+  fashion: "Fashion",
+  fesyen: "Fashion",
+  aksesori: "Fashion",
+  accessories: "Fashion",
+  "rumah tangga": "Rumah Tangga",
+  home: "Rumah Tangga",
+  kecantikan: "Kecantikan",
+  "kecantikan & perawatan diri": "Kecantikan",
+  beauty: "Kecantikan",
+  "alat tulis": "Alat Tulis",
+  stationery: "Alat Tulis",
+  buku: "Alat Tulis",
+  olahraga: "Olahraga",
+  "olahraga & outdoor": "Olahraga",
+  sports: "Olahraga",
+  mainan: "Mainan",
+  toys: "Mainan",
+  "hewan peliharaan": "Hewan Peliharaan",
+  "perlengkapan hewan": "Hewan Peliharaan",
+  "pet supplies": "Hewan Peliharaan",
+  otomotif: "Otomotif",
+  "aksesori otomotif": "Otomotif",
+  automotive: "Otomotif",
+};
+
+function normalizeRestoredCategory(raw?: unknown): string {
+  const cleaned = typeof raw === "string" ? raw.trim() : "";
+  if (!cleaned || cleaned.toLowerCase() === "all") {
+    return "";
+  }
+  const lower = cleaned.toLowerCase();
+  if (CATEGORY_RESTORE_ALIASES[lower]) {
+    return CATEGORY_RESTORE_ALIASES[lower];
+  }
+  const exact = CATEGORY_OPTIONS.find(
+    (opt) => opt.value.toLowerCase() === lower
+  );
+  return exact ? exact.value : "";
+}
+
+function getStockStatusMeta(raw?: string): {
+  label: string;
+  textClass: string;
+  dotColor: string;
+} | null {
+  const norm = (raw || "").trim().toLowerCase();
+  if (!norm) {
+    return null;
+  }
+  if (norm === "in stock" || norm === "tersedia") {
+    return {
+      label: "Tersedia",
+      textClass: "text-[var(--ok-text)]",
+      dotColor: "var(--ok-text)",
+    };
+  }
+  if (norm.includes("low") || norm.includes("terbatas") || norm.includes("menipis")) {
+    return {
+      label: "Stok Terbatas",
+      textClass: "text-[var(--warn-text)]",
+      dotColor: "var(--warn-text)",
+    };
+  }
+  if (norm.includes("out of stock") || norm === "habis" || norm === "sold out") {
+    return {
+      label: "Stok Habis",
+      textClass: "text-[var(--danger-text)]",
+      dotColor: "var(--danger-text)",
+    };
+  }
+  return {
+    label: raw!.trim(),
+    textClass: "text-[var(--text-secondary)]",
+    dotColor: "var(--text-muted)",
+  };
+}
+
+function buildTransparentNotice(result: ShoppingAdviseResponse): string | null {
+  if (result.relaxed_notice && result.relaxed_notice.trim()) {
+    return result.relaxed_notice;
+  }
+  if (result.not_in_catalog_term && result.not_in_catalog_term.trim()) {
+    return `Produk "${result.not_in_catalog_term.trim()}" belum tersedia di katalog — menampilkan alternatif yang tetap sesuai batas budget ¥${result.max_budget.toLocaleString("id-ID")}.`;
+  }
+  return null;
+}
+
 function getAuditBadgeClasses(badge: string): {
-  pill: string;
+  textClass: string;
   fill: string;
 } {
   const low = badge.toLowerCase();
   if (low.includes("teruji")) {
     return {
-      pill: "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-text)]",
+      textClass: "text-[var(--ok-text)]",
       fill: "#10B981",
     };
   }
   if (low.includes("layak")) {
     return {
-      pill: "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]",
+      textClass: "text-[var(--warn-text)]",
       fill: "#F59E0B",
     };
   }
   return {
-    pill: "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-text)]",
+    textClass: "text-[var(--danger-text)]",
     fill: "rgb(var(--mod-rgb))",
   };
 }
 
-export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) {
+export function ShoppingAdvisorTab({
+  onUnauthorized,
+  showPinyin = true,
+  onInspectHanzi,
+}: ShoppingAdvisorTabProps) {
   const [mode, setMode] = useState<ShoppingMode>("budget_bundle");
   const [category, setCategory] = useState<string>("");
   const [keyword, setKeyword] = useState<string>("");
@@ -157,7 +257,7 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
         ? String(req.max_budget)
         : "150"
     );
-    setCategory(typeof req.category === "string" ? req.category : "");
+    setCategory(normalizeRestoredCategory(req.category));
     setKeyword(typeof req.keyword === "string" ? req.keyword : "");
     if (req.priority === "safe_trusted" || req.priority === "max_savings") {
       setPriority(req.priority);
@@ -171,12 +271,13 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
     result && result.max_budget > 0
       ? Math.min(100, Math.round((result.bundle_total / result.max_budget) * 100))
       : 0;
+  const noticeText = result ? buildTransparentNotice(result) : null;
 
   return (
     <div className="space-y-6">
       {/* Panel Kontrol Mode & Budget */}
-      <div className="studio-sheet p-6 lg:p-7">
-        <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="hsk-glass-liquid p-6 lg:p-7">
+        <form onSubmit={handleSubmit} className="relative z-10 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-soft)] pb-4">
             <StudioSegmentedControl
               ariaLabel="Mode Belanja"
@@ -189,20 +290,30 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
               ]}
             />
 
-            <StudioPresetStrip
-              label="Budget cepat"
-              activeValue={maxBudget}
-              className="font-mono-nums"
-              items={BUDGET_PRESETS.map((val) => ({
-                label: `≤${val}`,
-                value: String(val),
-                onClick: () => setMaxBudget(String(val)),
-              }))}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-[var(--text-muted)]">
+                Budget cepat:
+              </span>
+              {BUDGET_PRESETS.map((val) => {
+                const active = Number(maxBudget) === val;
+                return (
+                  <button
+                    key={val}
+                    type="button"
+                    data-selected={active ? "true" : undefined}
+                    onClick={() => setMaxBudget(String(val))}
+                    style={active ? { color: "rgb(var(--mod-rgb))" } : undefined}
+                    className="hsk-clear-tile font-mono-nums inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-semibold text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--mod-rgb),0.45)]"
+                  >
+                    ¥{val}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-12">
-            <div className="sm:col-span-2">
+          <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-12">
+            <div className="lg:col-span-2">
               <label
                 htmlFor="shopping-budget"
                 className="studio-micro-label mb-1.5 block"
@@ -217,11 +328,11 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
                 required
                 value={maxBudget}
                 onChange={(e) => setMaxBudget(e.target.value)}
-                className="studio-input font-mono-nums tabular-nums h-11 px-3.5 text-base font-bold"
+                className="studio-input hsk-clear-select font-mono-nums tabular-nums h-11 px-3.5 text-base font-bold"
               />
             </div>
 
-            <div className="sm:col-span-3">
+            <div className="lg:col-span-3">
               <label
                 htmlFor="shopping-category"
                 className="studio-micro-label mb-1.5 block"
@@ -232,18 +343,18 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
                 id="shopping-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="studio-select h-11 w-full"
+                className="studio-select hsk-clear-select h-11 w-full"
               >
                 <option value="">Semua Kategori</option>
                 {CATEGORY_OPTIONS.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
+                  <option key={cat.value} value={cat.value}>
+                    {cat.label}
                   </option>
                 ))}
               </select>
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="lg:col-span-3">
               <label
                 htmlFor="shopping-keyword"
                 className="studio-micro-label mb-1.5 block"
@@ -255,12 +366,12 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
                 type="text"
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
-                placeholder="wireless, termos, teh..."
-                className="studio-input h-11 px-3.5 text-sm"
+                placeholder="earbud, termos, tas..."
+                className="studio-input hsk-clear-select h-11 px-3.5 text-sm"
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="lg:col-span-2">
               <label
                 htmlFor="shopping-priority"
                 className="studio-micro-label mb-1.5 block"
@@ -273,14 +384,14 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
                 onChange={(e) =>
                   setPriority(e.target.value as ShoppingPriority)
                 }
-                className="studio-select h-11 w-full"
+                className="studio-select hsk-clear-select h-11 w-full"
               >
                 <option value="safe_trusted">Teruji &amp; Aman</option>
                 <option value="max_savings">Hemat Maksimal</option>
               </select>
             </div>
 
-            <div className="flex items-end sm:col-span-3">
+            <div className="sm:col-span-2 lg:col-span-2">
               <StatefulActionButton
                 type="submit"
                 variant="primary"
@@ -311,11 +422,11 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
       {isLoading && !result && (
         <StudioLoadingCard
           variant="grid-3"
-          title="Mengaudit kualitas produk & menyusun pilihan sesuai budget..."
+          title="Mengaudit kualitas produk & menyusun rekomendasi sesuai budget..."
         />
       )}
 
-      {/* Hasil Audit & Paket Budget */}
+      {/* Hasil Rekomendasi & Alokasi Budget */}
       {result && (
         <motion.div
           variants={resultContainerVariants}
@@ -325,100 +436,111 @@ export function ShoppingAdvisorTab({ onUnauthorized }: ShoppingAdvisorTabProps) 
             isLoading ? "pointer-events-none opacity-60" : "opacity-100"
           }`}
         >
-          <RelaxedNoticeBanner notice={result.relaxed_notice} />
+          <RelaxedNoticeBanner notice={noticeText} />
 
-          {/* Budget Allocation Ribbon */}
+          {/* Alokasi Budget */}
           <motion.div
             variants={resultUnfoldVariants}
-            className="studio-glass-accent-ribbon p-6 lg:p-7"
+            className="hsk-glass-liquid p-6 lg:p-7"
           >
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <span className="studio-micro-label">
-                  {result.mode === "budget_bundle"
-                    ? "Total Harga Paket"
-                    : "Alokasi Budget Pilihan Terbaik"}
-                </span>
-                <div className="mt-1.5 flex flex-wrap items-baseline gap-3">
-                  <span className="font-mono-nums tabular-nums text-3xl font-bold text-[var(--text-primary)]">
-                    ¥{result.bundle_total.toLocaleString("id-ID")}
+            <div className="relative z-10">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <span className="studio-micro-label">
+                    {result.mode === "budget_bundle"
+                      ? "Alokasi Budget Paket"
+                      : "Alokasi Budget Pilihan Terbaik"}
                   </span>
-                  <span className="font-mono-nums tabular-nums text-sm text-[var(--text-secondary)]">
-                    dari batas ¥{result.max_budget.toLocaleString("id-ID")} (
-                    {budgetUsedPercent}%)
+                  <div className="mt-1.5 flex flex-wrap items-baseline gap-3">
+                    <span className="font-mono-nums tabular-nums text-3xl font-bold text-[var(--text-primary)]">
+                      ¥{result.bundle_total.toLocaleString("id-ID")}
+                    </span>
+                    <span className="font-mono-nums tabular-nums text-sm text-[var(--text-secondary)]">
+                      dari batas ¥{result.max_budget.toLocaleString("id-ID")} (
+                      {budgetUsedPercent}%)
+                    </span>
+                  </div>
+                </div>
+
+                <div className="text-right">
+                  <span className="studio-micro-label text-[var(--ok-text)]">
+                    Sisa Budget
                   </span>
+                  <p className="font-mono-nums tabular-nums mt-1 text-2xl font-bold text-[var(--ok-text)]">
+                    ¥{result.remaining_budget.toLocaleString("id-ID")}
+                  </p>
                 </div>
               </div>
 
-              <div className="text-right">
-                <span className="studio-micro-label text-[var(--ok-text)]">
-                  Sisa Budget
-                </span>
-                <p className="font-mono-nums tabular-nums mt-1 text-2xl font-bold text-[var(--ok-text)]">
-                  ¥{result.remaining_budget.toLocaleString("id-ID")}
-                </p>
+              <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-[var(--border-soft)]">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${budgetUsedPercent}%` }}
+                  transition={CARD_SPRING}
+                  style={{ backgroundColor: "rgb(var(--mod-rgb))" }}
+                  className="h-full rounded-full"
+                />
               </div>
             </div>
-
-            <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-[var(--border-soft)]">
-              <motion.div
-                initial={{ width: 0 }}
-                animate={{ width: `${budgetUsedPercent}%` }}
-                transition={CARD_SPRING}
-                style={{ backgroundColor: "rgb(var(--mod-rgb))" }}
-                className="h-full rounded-full"
-              />
-            </div>
           </motion.div>
-
-          <div className="flex items-center justify-between gap-3">
-            <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
-              {result.mode === "budget_bundle"
-                ? "Isi Paket Terpilih"
-                : "Rekomendasi Produk"}
-            </h3>
-            {result.items.length > 0 && (
-              <span className="font-mono-nums tabular-nums inline-flex h-6 items-center rounded-lg border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-2.5 text-xs font-semibold text-[var(--text-secondary)]">
-                {result.items.length} produk
-              </span>
-            )}
-          </div>
 
           {result.items.length === 0 ? (
             <StudioEmptyState message="Tidak ada produk yang harganya masuk dalam budget tersebut." />
           ) : (
             <motion.div
-              variants={resultContainerVariants}
-              className={`grid gap-4 ${
-                result.items.length === 1
-                  ? "md:grid-cols-1"
-                  : result.items.length === 2
-                  ? "md:grid-cols-2"
-                  : "md:grid-cols-2 lg:grid-cols-3"
-              }`}
+              variants={resultUnfoldVariants}
+              className="hsk-glass-liquid p-6 lg:p-7"
             >
-              {result.items.map((item, idx) => (
-                <ProductVerdictCard
-                  key={`${item.name}-${idx}`}
-                  item={item}
-                  isWinner={result.winner?.name === item.name && idx === 0}
-                  rank={idx + 1}
-                />
-              ))}
+              <div className="relative z-10 space-y-5">
+                <div className="flex items-center justify-between gap-3 border-b border-[var(--border-soft)] pb-4">
+                  <h3 className="text-base font-semibold text-[var(--text-primary)] lg:text-lg">
+                    {result.mode === "budget_bundle"
+                      ? "Isi Paket Terpilih"
+                      : "Rekomendasi Produk"}
+                  </h3>
+                  <span className="hsk-clear-tile font-mono-nums tabular-nums inline-flex h-6 items-center rounded-lg px-2.5 text-xs font-semibold text-[var(--text-secondary)]">
+                    {result.items.length} produk
+                  </span>
+                </div>
+
+                <div
+                  className={`grid gap-4 ${
+                    result.items.length === 1
+                      ? "md:grid-cols-1"
+                      : result.items.length === 2
+                      ? "md:grid-cols-2"
+                      : "md:grid-cols-2 lg:grid-cols-3"
+                  }`}
+                >
+                  {result.items.map((item, idx) => (
+                    <ProductVerdictCard
+                      key={`${item.product_id || item.name}-${idx}`}
+                      item={item}
+                      isWinner={result.winner?.name === item.name && idx === 0}
+                      rank={idx + 1}
+                      showPinyin={showPinyin}
+                      onInspectHanzi={onInspectHanzi}
+                    />
+                  ))}
+                </div>
+              </div>
             </motion.div>
           )}
 
           {/* Perbandingan & Trade-Off */}
           <motion.div
             variants={resultUnfoldVariants}
-            className="studio-pastel-card p-6"
+            className="hsk-glass-liquid hsk-glass-liquid-accent p-6"
           >
-            <h3 className="text-base font-semibold text-[var(--text-primary)]">
-              Perbandingan &amp; Trade-Off
-            </h3>
-            <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-[var(--text-secondary)] lg:text-[15px]">
-              {result.ai_tradeoff_summary}
-            </p>
+            <div className="relative z-10">
+              <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                Perbandingan &amp; Trade-Off
+              </h3>
+              <FormattedAiText
+                text={result.ai_tradeoff_summary}
+                className="mt-2 text-sm leading-relaxed text-[var(--text-primary)] lg:text-[15px]"
+              />
+            </div>
           </motion.div>
         </motion.div>
       )}
@@ -430,101 +552,170 @@ function ProductVerdictCard({
   item,
   isWinner,
   rank,
+  showPinyin,
+  onInspectHanzi,
 }: {
   item: ShoppingProductItem;
   isWinner: boolean;
   rank: number;
+  showPinyin: boolean;
+  onInspectHanzi?: (chars: string) => void;
 }) {
   const badgeClasses = getAuditBadgeClasses(item.audit_badge);
   const safeTrustScore = Math.max(0, Math.min(100, item.trust_score));
+  const stockMeta = getStockStatusMeta(item.stock_status);
+
+  const primaryName = (item.product_name_id || item.name || "Produk").trim();
+  const zhName = (item.product_name_zh || item.product_zh || "").trim();
+  const storeName = (item.store_name || item.platform || "").trim();
+  const displayPrice = item.discount_price_cny ?? item.price;
+  const displayOrig = item.original_price_cny ?? item.original_price;
+  const displayDisc = item.discount_pct ?? item.discount_percent;
+  const displayRating = item.rating_5 ?? item.rating;
+  const specText = (
+    item.specifications ||
+    item.specs ||
+    item.product_description ||
+    ""
+  ).trim();
+  const cjkTitle = extractCjkOnly(zhName || primaryName);
 
   return (
     <motion.article
       variants={resultUnfoldVariants}
       tabIndex={0}
-      className="studio-interactive-card flex h-full flex-col justify-between p-6 focus-visible:outline-none"
+      className="hsk-clear-tile flex h-full flex-col justify-between gap-4 rounded-2xl p-5 focus-visible:outline-none lg:p-6"
     >
       <div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <span
             style={isWinner ? { color: "rgb(var(--mod-rgb))" } : undefined}
-            className={`font-mono-nums tabular-nums text-xs font-bold uppercase tracking-wide ${
+            className={`font-mono-nums tabular-nums pt-0.5 text-xs font-bold uppercase tracking-wide ${
               isWinner ? "" : "text-[var(--text-muted)]"
             }`}
           >
             {isWinner ? `Pilihan #${rank}` : `Item #${rank}`}
           </span>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${badgeClasses.pill}`}
-          >
-            <ShieldIcon className="h-3.5 w-3.5 shrink-0" />
-            <span>{item.audit_badge}</span>
-          </span>
+
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {stockMeta && (
+              <span
+                className={`hsk-clear-tile inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${stockMeta.textClass}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: stockMeta.dotColor }}
+                />
+                <span>{stockMeta.label}</span>
+              </span>
+            )}
+            <span
+              className={`hsk-clear-tile inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badgeClasses.textClass}`}
+            >
+              <ShieldIcon className="h-3 w-3 shrink-0" />
+              <span>{item.audit_badge}</span>
+            </span>
+          </div>
         </div>
 
         <h4 className="mt-3.5 text-base font-bold leading-snug text-[var(--text-primary)] lg:text-lg">
-          {item.name}
+          {primaryName}
         </h4>
-        {item.product_zh && (
-          <p className="font-hanzi-body mt-1 text-sm text-[var(--text-muted)]">
-            {item.product_zh}
-          </p>
+
+        {(zhName || (showPinyin && item.pinyin)) && (
+          <div className="mt-1 flex flex-wrap items-baseline gap-2">
+            {zhName && (
+              <span className="font-hanzi-body text-sm font-medium text-[var(--text-secondary)]">
+                {zhName}
+              </span>
+            )}
+            {showPinyin && item.pinyin && (
+              <span
+                style={{ color: "rgb(var(--mod-rgb))" }}
+                className="font-mono-nums text-xs font-semibold"
+              >
+                {item.pinyin}
+              </span>
+            )}
+          </div>
         )}
 
-        <div className="mt-4 flex flex-wrap items-baseline gap-2.5">
+        <div className="mt-3.5 flex flex-wrap items-baseline gap-2.5">
           <span
             style={{ color: "rgb(var(--mod-rgb))" }}
             className="font-mono-nums tabular-nums text-2xl font-bold"
           >
-            ¥{item.price.toLocaleString("id-ID")}
+            ¥{displayPrice.toLocaleString("id-ID")}
           </span>
-          {item.original_price !== null && item.original_price > item.price && (
+          {displayOrig != null && displayOrig > displayPrice && (
             <span className="font-mono-nums tabular-nums text-sm text-[var(--text-muted)] line-through">
-              ¥{item.original_price.toLocaleString("id-ID")}
+              ¥{displayOrig.toLocaleString("id-ID")}
             </span>
           )}
-          {item.discount_percent !== null && (
+          {displayDisc != null && displayDisc > 0 && (
             <span
               style={{ color: "rgb(var(--mod-rgb))" }}
-              className="font-mono-nums tabular-nums text-xs font-semibold"
+              className="hsk-clear-tile font-mono-nums tabular-nums inline-flex items-center rounded-lg px-2 py-0.5 text-xs font-semibold"
             >
-              -{item.discount_percent}%
+              -{displayDisc}%
             </span>
           )}
         </div>
 
-        <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--text-secondary)]">
-          {item.category && <span>{item.category}</span>}
-          {item.platform && (
-            <>
-              <span>&bull;</span>
-              <span>{item.platform}</span>
-            </>
+        <div className="mt-2.5 space-y-1 text-xs text-[var(--text-secondary)] sm:text-sm">
+          {(item.category || item.subcategory || storeName) && (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              {item.category && <span>{item.category}</span>}
+              {item.subcategory && (
+                <>
+                  <span>&bull;</span>
+                  <span>{item.subcategory}</span>
+                </>
+              )}
+              {storeName && (
+                <>
+                  <span>&bull;</span>
+                  <span className="font-medium text-[var(--text-primary)]">
+                    {storeName}
+                  </span>
+                </>
+              )}
+            </p>
           )}
-          {item.rating !== null && (
-            <>
-              <span>&bull;</span>
-              <span className="font-mono-nums tabular-nums inline-flex items-center gap-1 font-semibold text-[var(--warn-text)]">
-                <StarIcon className="h-3.5 w-3.5" />
-                {item.rating.toFixed(1)}
-              </span>
-            </>
-          )}
-          {item.review_count !== null && (
-            <span className="font-mono-nums tabular-nums">
-              ({item.review_count.toLocaleString("id-ID")} ulasan)
-            </span>
-          )}
-        </p>
 
-        {/* Audit Kepercayaan */}
-        <div className="mt-4 space-y-2 rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] p-4 text-sm">
+          {(displayRating != null ||
+            item.review_count != null ||
+            (item.sales_volume != null && item.sales_volume > 0)) && (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              {displayRating != null && (
+                <span className="font-mono-nums tabular-nums inline-flex items-center gap-1 font-semibold text-[var(--warn-text)]">
+                  <StarIcon className="h-3.5 w-3.5" />
+                  <span>{displayRating.toFixed(1)}</span>
+                </span>
+              )}
+              {item.review_count != null && (
+                <span className="font-mono-nums tabular-nums">
+                  ({item.review_count.toLocaleString("id-ID")} ulasan)
+                </span>
+              )}
+              {item.sales_volume != null && item.sales_volume > 0 && (
+                <span className="font-mono-nums tabular-nums text-[var(--text-muted)]">
+                  &middot; {item.sales_volume.toLocaleString("id-ID")} terjual
+                </span>
+              )}
+            </p>
+          )}
+        </div>
+
+        {/* Evaluasi Kualitas */}
+        <div className="hsk-clear-tile mt-4 space-y-2 rounded-xl p-3.5 text-sm">
           <div className="flex items-center justify-between font-semibold">
             <span className="text-[var(--text-primary)]">
-              Audit Kepercayaan
+              Evaluasi Kualitas
             </span>
             <span className="font-mono-nums tabular-nums text-[var(--text-primary)]">
-              {item.trust_score}/100
+              {safeTrustScore}/100
             </span>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-soft)]">
@@ -536,17 +727,30 @@ function ProductVerdictCard({
               }}
             />
           </div>
-          <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+          <p className="text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
             {item.audit_reason}
           </p>
         </div>
 
-        {item.specs && (
-          <p className="mt-3.5 text-sm leading-relaxed text-[var(--text-muted)]">
-            {item.specs}
+        {specText && (
+          <p
+            title={specText}
+            className="mt-3.5 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]"
+          >
+            {specText}
           </p>
         )}
       </div>
+
+      {onInspectHanzi && containsCjk(cjkTitle) && (
+        <div className="flex justify-end border-t border-[var(--border-soft)] pt-3">
+          <InspectHanziButton
+            label="Bedah Hanzi"
+            compact
+            onClick={() => onInspectHanzi(cjkTitle)}
+          />
+        </div>
+      )}
     </motion.article>
   );
 }

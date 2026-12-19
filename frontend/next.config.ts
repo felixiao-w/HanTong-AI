@@ -11,6 +11,17 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  async rewrites() {
+    const backendTarget = (
+      process.env.BACKEND_PROXY_TARGET || "http://127.0.0.1:8000"
+    ).replace(/\/$/, "");
+    return [
+      {
+        source: "/api/:path*",
+        destination: `${backendTarget}/api/:path*`,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

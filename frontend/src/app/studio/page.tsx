@@ -1,9 +1,10 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Sparkles } from "lucide-react";
+import { LayoutGrid, Sparkles } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import {
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   Suspense,
   useCallback,
@@ -17,13 +18,15 @@ import {
   LanguagesIcon,
   LogoutIcon,
   MenuIcon,
+  MoonIcon,
   PenToolIcon,
   PinIcon,
   ShoppingBagIcon,
+  SunIcon,
   UtensilsIcon,
   XIcon,
 } from "@/components/Icons";
-import { ThemeToggle } from "@/components/ThemeProvider";
+import { ThemeToggle, useTheme } from "@/components/ThemeProvider";
 import { HanTongLogo } from "@/components/ui/hantong-logo";
 import {
   TransitionLink,
@@ -36,11 +39,18 @@ import { HskArenaTab } from "@/components/studio/HskArenaTab";
 import { SentenceStudioTab } from "@/components/studio/SentenceStudioTab";
 import { ShoppingAdvisorTab } from "@/components/studio/ShoppingAdvisorTab";
 import { StudioAssistantDrawer } from "@/components/studio/StudioAssistantDrawer";
+import { StudioDashboardTab } from "@/components/studio/StudioDashboardTab";
 import { extractCjkOnly, PinyinToggle } from "@/components/studio/StudioControls";
 import {
   type AssistantActionHandoff,
   getMe,
+  type HskMode,
+  type HskSessionResponse,
   logoutUser,
+  type SentenceAudience,
+  type SentenceDirection,
+  type SentenceStudioHandoffPayload,
+  type SentenceTranslateResponse,
 } from "@/lib/api";
 import {
   clearCachedUser,
@@ -54,15 +64,23 @@ import {
 } from "@/lib/motion";
 import { pulseProgress } from "@/lib/progress";
 import type {
-  HskMode,
-  HskSessionResponse,
   StudioTabId,
   UserPublic,
 } from "@/types/api";
 
 const HOVER_LEAVE_DELAY_MS = 160;
 
-const TAB_TO_BACKEND_MODULE: Record<StudioTabId, string> = {
+type StudioViewTabId = "dashboard" | StudioTabId;
+
+const DASHBOARD_META = {
+  id: "dashboard" as const,
+  label: "Beranda Studio",
+  subtitle: "Ringkasan belajar dan akses cepat keenam modul Mandarin.",
+  hasPinyinToggle: false,
+};
+
+const TAB_TO_BACKEND_MODULE: Record<StudioViewTabId, string | undefined> = {
+  dashboard: undefined,
   hsk: "hsk_quiz",
   hanzi: "hanzi_stroke",
   translator: "sentence_translator",
@@ -78,6 +96,7 @@ const HANDOFF_TAB_TO_STUDIO_TAB: Record<
   hsk: "hsk",
   hanzi: "hanzi",
   sentence: "translator",
+  translator: "translator",
   drama: "drama",
   culinary: "culinary",
   shopping: "shopping",
@@ -86,7 +105,7 @@ const HANDOFF_TAB_TO_STUDIO_TAB: Record<
 function mapHandoffTabToStudioTab(
   targetTab: AssistantActionHandoff["target_tab"]
 ): StudioTabId {
-  return HANDOFF_TAB_TO_STUDIO_TAB[targetTab];
+  return HANDOFF_TAB_TO_STUDIO_TAB[targetTab] ?? "hsk";
 }
 
 const STUDIO_MODULES: {
@@ -108,7 +127,7 @@ const STUDIO_MODULES: {
     id: "hanzi",
     label: "Hanzi Stroke",
     subtitle:
-      "Bedah radikal, dekomposisi IDS, urutan goresan, dan pembanding karakter mirip dari 9.512 aksara.",
+      "Bedah bagian kunci, susunan huruf, urutan goresan, dan pembanding karakter mirip dari 9.512 aksara.",
     hasPinyinToggle: true,
     icon: PenToolIcon,
   },
@@ -131,16 +150,16 @@ const STUDIO_MODULES: {
     id: "culinary",
     label: "Kuliner Tiongkok",
     subtitle:
-      "Pengambil keputusan menu harian dengan proteksi pantangan keras yang tidak pernah dilonggarkan.",
-    hasPinyinToggle: false,
+      "Rekomendasi menu harian dengan perlindungan pantangan makan yang selalu dijaga.",
+    hasPinyinToggle: true,
     icon: UtensilsIcon,
   },
   {
     id: "shopping",
     label: "Shopping Advisor",
     subtitle:
-      "Pilihan produk terbaik dan paket sesuai anggaran dengan audit kualitas.",
-    hasPinyinToggle: false,
+      "Pilihan produk terbaik dan paket sesuai anggaran dengan evaluasi kualitas.",
+    hasPinyinToggle: true,
     icon: ShoppingBagIcon,
   },
 ];
@@ -154,8 +173,9 @@ function getUserInitials(name?: string | null, email?: string | null): string {
   return raw.slice(0, 2).toUpperCase() || "U";
 }
 
-function parseStudioTab(raw: string | null): StudioTabId {
+function parseStudioTab(raw: string | null): StudioViewTabId {
   if (
+    raw === "dashboard" ||
     raw === "hsk" ||
     raw === "hanzi" ||
     raw === "translator" ||
@@ -165,10 +185,12 @@ function parseStudioTab(raw: string | null): StudioTabId {
   ) {
     return raw;
   }
-  return "hsk";
+  return "dashboard";
 }
 
 function StudioWorkspaceContent() {
+  const { theme, toggleTheme } = useTheme();
+  const [themeMounted, setThemeMounted] = useState<boolean>(false);
   const morphRouter = useMorphRouter();
   const searchParams = useSearchParams();
   const rawTabParam = searchParams.get("tab");
@@ -176,10 +198,21 @@ function StudioWorkspaceContent() {
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [authRedirecting, setAuthRedirecting] = useState<boolean>(false);
   const [user, setUser] = useState<UserPublic | null>(null);
-  const [activeTab, setActiveTab] = useState<StudioTabId>(() =>
+  const [activeTab, setActiveTab] = useState<StudioViewTabId>(() =>
     parseStudioTab(rawTabParam)
   );
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    setThemeMounted(true);
+  }, []);
+
+  const isDarkTheme = themeMounted && theme === "dark";
+  const themeLabel = !themeMounted
+    ? "Tema"
+    : isDarkTheme
+    ? "Mode Terang"
+    : "Mode Gelap";
 
   const [isPinned, setIsPinned] = useState<boolean>(false);
   const [isHovered, setIsHovered] = useState<boolean>(false);
@@ -189,6 +222,8 @@ function StudioWorkspaceContent() {
   const [hskPinyin, setHskPinyin] = useState<boolean>(true);
   const [hanziPinyin, setHanziPinyin] = useState<boolean>(true);
   const [translatorPinyin, setTranslatorPinyin] = useState<boolean>(true);
+  const [culinaryPinyin, setCulinaryPinyin] = useState<boolean>(true);
+  const [shoppingPinyin, setShoppingPinyin] = useState<boolean>(true);
   const [hskMode, setHskMode] = useState<HskMode>("latihan");
   const [hskZenActive, setHskZenActive] = useState<boolean>(false);
 
@@ -202,8 +237,11 @@ function StudioWorkspaceContent() {
     id: number;
     session: HskSessionResponse;
   } | null>(null);
+  const [pendingSentenceHandoff, setPendingSentenceHandoff] = useState<
+    (SentenceStudioHandoffPayload & { id: number }) | null
+  >(null);
   const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
-  const activeTabRef = useRef<StudioTabId>(activeTab);
+  const activeTabRef = useRef<StudioViewTabId>(activeTab);
   activeTabRef.current = activeTab;
 
   const isExpanded = isPinned || isHovered;
@@ -256,7 +294,7 @@ function StudioWorkspaceContent() {
     morphRouter.replace("/login");
   }, [morphRouter]);
 
-  const switchTab = useCallback((nextTab: StudioTabId) => {
+  const switchTab = useCallback((nextTab: StudioViewTabId) => {
     if (activeTabRef.current !== nextTab) {
       pulseProgress();
     }
@@ -331,6 +369,10 @@ function StudioWorkspaceContent() {
     setPendingHskHandoff(null);
   }, []);
 
+  const handleConsumeSentenceHandoff = useCallback(() => {
+    setPendingSentenceHandoff(null);
+  }, []);
+
   const handleExecuteAssistantHandoff = useCallback(
     (handoff: AssistantActionHandoff) => {
       setAssistantOpen(false);
@@ -378,10 +420,100 @@ function StudioWorkspaceContent() {
         return;
       }
 
+      if (handoff.type === "open_sentence_studio") {
+        const rawPayload = (handoff.payload ?? {}) as SentenceStudioHandoffPayload;
+        const candidateResult = rawPayload.result;
+        const hasValidResult = Boolean(
+          candidateResult &&
+            typeof candidateResult === "object" &&
+            typeof candidateResult.translated_text === "string" &&
+            candidateResult.translated_text.trim().length > 0
+        );
+
+        const hydratedResult: SentenceTranslateResponse | null = hasValidResult
+          ? {
+              source_text:
+                typeof candidateResult?.source_text === "string"
+                  ? candidateResult.source_text
+                  : "",
+              direction:
+                candidateResult?.direction === "id_to_zh" ||
+                candidateResult?.direction === "zh_to_id"
+                  ? candidateResult.direction
+                  : "id_to_zh",
+              audience:
+                candidateResult?.audience === "teman" ||
+                candidateResult?.audience === "dosen_atasan" ||
+                candidateResult?.audience === "umum"
+                  ? candidateResult.audience
+                  : "umum",
+              show_pinyin:
+                typeof candidateResult?.show_pinyin === "boolean"
+                  ? candidateResult.show_pinyin
+                  : translatorPinyin,
+              translated_text: candidateResult!.translated_text.trim(),
+              pinyin:
+                typeof candidateResult?.pinyin === "string"
+                  ? candidateResult.pinyin
+                  : "",
+              hanzi_tokens: Array.isArray(candidateResult?.hanzi_tokens)
+                ? candidateResult.hanzi_tokens
+                : [],
+              politeness_note:
+                typeof candidateResult?.politeness_note === "string"
+                  ? candidateResult.politeness_note
+                  : "",
+              grammar_breakdown: Array.isArray(candidateResult?.grammar_breakdown)
+                ? candidateResult.grammar_breakdown
+                : [],
+              corpus_examples: Array.isArray(candidateResult?.corpus_examples)
+                ? candidateResult.corpus_examples
+                : [],
+              relaxed_notice:
+                typeof candidateResult?.relaxed_notice === "string"
+                  ? candidateResult.relaxed_notice
+                  : null,
+            }
+          : null;
+
+        const resolvedSource =
+          (typeof rawPayload.source_text === "string" && rawPayload.source_text.trim()) ||
+          (typeof rawPayload.text === "string" && rawPayload.text.trim()) ||
+          hydratedResult?.source_text ||
+          "";
+
+        const rawDir = rawPayload.direction ?? hydratedResult?.direction;
+        const resolvedDirection: SentenceDirection =
+          rawDir === "id_to_zh" || rawDir === "zh_to_id" || rawDir === "auto"
+            ? rawDir
+            : "auto";
+
+        const rawAud = rawPayload.audience ?? hydratedResult?.audience;
+        const resolvedAudience: SentenceAudience =
+          rawAud === "teman" || rawAud === "dosen_atasan" || rawAud === "umum"
+            ? rawAud
+            : "umum";
+
+        const resolvedCategory =
+          typeof rawPayload.category === "string" ? rawPayload.category : null;
+
+        setPendingSentenceHandoff({
+          id: nextHandoffNonce(),
+          source_text: resolvedSource,
+          direction: resolvedDirection,
+          audience: resolvedAudience,
+          category: resolvedCategory,
+          result: hydratedResult,
+        });
+        switchTab("translator");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
       switchTab(mapHandoffTabToStudioTab(handoff.target_tab));
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
-    [nextHandoffNonce, switchTab]
+    [nextHandoffNonce, switchTab, translatorPinyin]
   );
 
   const isAssistantLocked = activeTab === "hsk" && hskZenActive;
@@ -447,7 +579,14 @@ function StudioWorkspaceContent() {
   }
 
   const activeModule =
-    STUDIO_MODULES.find((m) => m.id === activeTab) ?? STUDIO_MODULES[0];
+    activeTab === "dashboard"
+      ? DASHBOARD_META
+      : STUDIO_MODULES.find((m) => m.id === activeTab) ?? STUDIO_MODULES[0];
+  const dashboardThemeStyle = (
+    activeTab === "dashboard"
+      ? { "--mod-rgb": isDarkTheme ? "214, 158, 92" : "180, 92, 54" }
+      : undefined
+  ) as CSSProperties | undefined;
   const userInitials = getUserInitials(user?.name, user?.email);
   const activeShowPinyin =
     activeTab === "hsk"
@@ -458,6 +597,10 @@ function StudioWorkspaceContent() {
       ? hanziPinyin
       : activeTab === "translator"
       ? translatorPinyin
+      : activeTab === "culinary"
+      ? culinaryPinyin
+      : activeTab === "shopping"
+      ? shoppingPinyin
       : true;
 
   function renderModulePinyinToggle() {
@@ -482,12 +625,29 @@ function StudioWorkspaceContent() {
         />
       );
     }
+    if (activeTab === "culinary") {
+      return (
+        <PinyinToggle
+          checked={culinaryPinyin}
+          onChange={setCulinaryPinyin}
+        />
+      );
+    }
+    if (activeTab === "shopping") {
+      return (
+        <PinyinToggle
+          checked={shoppingPinyin}
+          onChange={setShoppingPinyin}
+        />
+      );
+    }
     return null;
   }
 
   return (
     <div
       data-module={activeTab}
+      style={dashboardThemeStyle}
       className="studio-workspace-bg min-h-screen overflow-x-clip text-[var(--text-primary)]"
     >
       <StudioHeroBackdrop />
@@ -578,8 +738,87 @@ function StudioWorkspaceContent() {
               </AnimatePresence>
             </div>
 
-            {/* Tengah: 6 Menu dengan Sumbu Ikon Tetap (0 Lompatan Vertikal) & Active Dot Minimalis */}
-            <nav aria-label="6 Modul Interactive Studio" className="space-y-1.5">
+            {/* Tengah: Beranda + 6 Menu dengan Sumbu Ikon Tetap (0 Lompatan Vertikal) & Active Dot Minimalis */}
+            <nav aria-label="Navigasi Studio" className="space-y-1.5">
+              {(() => {
+                const isHomeActive = activeTab === "dashboard";
+                return (
+                  <button
+                    type="button"
+                    aria-current={isHomeActive ? "page" : undefined}
+                    title={!isExpanded ? "Beranda" : undefined}
+                    onClick={() => switchTab("dashboard")}
+                    className={`group relative flex h-11 w-full items-center overflow-hidden text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${
+                      isExpanded ? "rounded-xl" : "rounded-full"
+                    } ${
+                      isHomeActive
+                        ? "font-semibold text-[var(--sb-text)]"
+                        : "font-medium text-[var(--sb-text-muted)] hover:bg-[var(--sb-hover-bg)] hover:text-[var(--sb-text)]"
+                    }`}
+                  >
+                    {isHomeActive && (
+                      <motion.div
+                        layoutId="studio-sidebar-active-pill"
+                        transition={PILL_SPRING}
+                        className={`pointer-events-none absolute inset-0 bg-[var(--sb-active-bg)] ${
+                          isExpanded ? "rounded-xl" : "rounded-full"
+                        }`}
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex h-11 w-11 shrink-0 items-center justify-center">
+                      <LayoutGrid
+                        style={
+                          isHomeActive
+                            ? { color: "rgb(var(--mod-rgb))" }
+                            : undefined
+                        }
+                        className={`h-5 w-5 transition-colors ${
+                          isHomeActive
+                            ? ""
+                            : "text-[var(--sb-text-muted)] group-hover:text-[var(--sb-text)]"
+                        }`}
+                      />
+                      {isHomeActive && !isExpanded && (
+                        <span
+                          aria-hidden="true"
+                          style={{ backgroundColor: "rgb(var(--mod-rgb))" }}
+                          className="absolute bottom-1 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full"
+                        />
+                      )}
+                    </span>
+                    <AnimatePresence initial={false}>
+                      {isExpanded && (
+                        <motion.span
+                          key="nav-label-dashboard"
+                          initial={{ opacity: 0, x: -8 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={{ opacity: 0, x: -8 }}
+                          transition={{
+                            duration: 0.18,
+                            ease: [0.22, 1, 0.36, 1],
+                          }}
+                          className="relative z-10 ml-1 flex-1 truncate whitespace-nowrap"
+                        >
+                          Beranda
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                    {isHomeActive && isExpanded && (
+                      <span
+                        aria-hidden="true"
+                        style={{ backgroundColor: "rgb(var(--mod-rgb))" }}
+                        className="relative z-10 mr-3.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                      />
+                    )}
+                  </button>
+                );
+              })()}
+
+              <div
+                aria-hidden="true"
+                className="my-1.5 h-px bg-[var(--border-soft)]"
+              />
+
               {STUDIO_MODULES.map((item, idx) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
@@ -657,64 +896,104 @@ function StudioWorkspaceContent() {
             </nav>
           </div>
 
-          {/* Bawah: Footer Tema + Profil/Logout bebas overflow di 64px maupun 256px */}
-          <div className="border-t border-[var(--sb-divider)] pt-3">
-            {isExpanded ? (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.18 }}
-                className="space-y-2"
+          {/* Bawah: Footer 3 baris identik di collapsed (64px) & expanded (256px) tanpa overlap */}
+          <div className="space-y-1.5 border-t border-[var(--sb-divider)] pt-3 pl-[2px]">
+            {/* Baris 1: Mode Gelap / Mode Terang */}
+            <button
+              type="button"
+              onClick={(e) => toggleTheme(e)}
+              title={
+                isDarkTheme
+                  ? "Beralih ke Mode Terang"
+                  : "Beralih ke Mode Gelap"
+              }
+              aria-label={themeLabel}
+              aria-pressed={isDarkTheme}
+              className="flex h-10 w-full items-center overflow-hidden rounded-xl text-left text-xs font-medium text-[var(--sb-text-muted)] transition-colors hover:bg-[var(--sb-hover-bg)] hover:text-[var(--sb-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center">
+                {isDarkTheme ? (
+                  <SunIcon className="h-4 w-4 text-amber-400" />
+                ) : (
+                  <MoonIcon className="h-4 w-4" />
+                )}
+              </span>
+              <span
+                aria-hidden={!isExpanded}
+                className={`flex min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden whitespace-nowrap pr-2.5 transition-opacity duration-200 ${
+                  isExpanded
+                    ? "opacity-100"
+                    : "pointer-events-none opacity-0"
+                }`}
               >
-                <ThemeToggle fullWidth />
+                <span className="truncate">{themeLabel}</span>
+                <span
+                  aria-hidden="true"
+                  className="flex h-4 w-7 shrink-0 items-center rounded-full border border-[var(--border-soft)] bg-[var(--bg-subtle)] p-0.5 transition-colors duration-150"
+                >
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full transition-transform duration-150 ${
+                      isDarkTheme
+                        ? "translate-x-3 bg-[var(--accent)]"
+                        : "translate-x-0 bg-[var(--text-muted)]"
+                    }`}
+                  />
+                </span>
+              </span>
+            </button>
 
-                <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--sb-divider)] bg-[var(--sb-surface)] px-2.5 py-2">
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <span className="font-mono-nums inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--sb-active-bg)] text-xs font-bold text-[var(--sb-text)]">
-                      {userInitials}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-[var(--sb-text)]">
-                        {user?.name || "Pengguna"}
-                      </p>
-                      <p className="truncate text-xs text-[var(--sb-text-muted)]">
-                        {user?.email || ""}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isLoggingOut}
-                    onClick={(e) => void handleLogout(e)}
-                    title="Keluar dari akun"
-                    aria-label="Keluar dari akun"
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--sb-text-muted)] transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45"
-                  >
-                    <LogoutIcon className="h-4 w-4" />
-                  </button>
-                </div>
-              </motion.div>
-            ) : (
-              <div className="flex flex-col items-center gap-2">
-                <ThemeToggle compact />
-                <div
-                  title={`${user?.name || "Pengguna"} (${user?.email || ""})`}
-                  className="font-mono-nums inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--sb-divider)] bg-[var(--sb-surface)] text-xs font-bold text-[var(--sb-text)]"
-                >
+            {/* Baris 2: Profil Pengguna */}
+            <div
+              title={`${user?.name || "Pengguna"}${
+                user?.email ? ` (${user.email})` : ""
+              }`}
+              className="flex h-10 w-full items-center overflow-hidden rounded-xl"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center">
+                <span className="font-mono-nums inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--sb-divider)] bg-[var(--sb-active-bg)] text-xs font-bold text-[var(--sb-text)]">
                   {userInitials}
-                </div>
-                <button
-                  type="button"
-                  disabled={isLoggingOut}
-                  onClick={(e) => void handleLogout(e)}
-                  title="Keluar dari akun"
-                  aria-label="Keluar dari akun"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--sb-text-muted)] transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45"
-                >
-                  <LogoutIcon className="h-4 w-4" />
-                </button>
+                </span>
+              </span>
+              <div
+                aria-hidden={!isExpanded}
+                className={`min-w-0 flex-1 overflow-hidden whitespace-nowrap pr-2 transition-opacity duration-200 ${
+                  isExpanded
+                    ? "opacity-100"
+                    : "pointer-events-none opacity-0"
+                }`}
+              >
+                <p className="truncate text-xs font-semibold leading-tight text-[var(--sb-text)]">
+                  {user?.name || "Pengguna"}
+                </p>
+                <p className="truncate text-[11px] leading-tight text-[var(--sb-text-muted)]">
+                  {user?.email || ""}
+                </p>
               </div>
-            )}
+            </div>
+
+            {/* Baris 3: Keluar (Logout) */}
+            <button
+              type="button"
+              disabled={isLoggingOut}
+              onClick={(e) => void handleLogout(e)}
+              title="Keluar dari akun"
+              aria-label="Keluar dari akun"
+              className="flex h-10 w-full items-center overflow-hidden rounded-xl text-left text-xs font-medium text-[var(--sb-text-muted)] transition-colors hover:bg-[var(--danger-bg)] hover:text-[var(--danger-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center">
+                <LogoutIcon className="h-4 w-4" />
+              </span>
+              <span
+                aria-hidden={!isExpanded}
+                className={`min-w-0 flex-1 overflow-hidden whitespace-nowrap pr-2.5 transition-opacity duration-200 ${
+                  isExpanded
+                    ? "opacity-100"
+                    : "pointer-events-none opacity-0"
+                }`}
+              >
+                <span className="truncate">Keluar</span>
+              </span>
+            </button>
           </div>
         </div>
       </aside>
@@ -754,6 +1033,54 @@ function StudioWorkspaceContent() {
                 </div>
 
                 <nav aria-label="Navigasi Mobile Studio" className="space-y-1.5">
+                  {(() => {
+                    const isHomeActive = activeTab === "dashboard";
+                    return (
+                      <button
+                        type="button"
+                        aria-current={isHomeActive ? "page" : undefined}
+                        onClick={() => switchTab("dashboard")}
+                        className={`group relative flex h-11 w-full items-center gap-3 rounded-xl px-3.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${
+                          isHomeActive
+                            ? "font-semibold text-[var(--text-primary)]"
+                            : "font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {isHomeActive && (
+                          <motion.div
+                            layoutId="studio-mobile-sidebar-active-pill"
+                            transition={PILL_SPRING}
+                            className="studio-sidebar-active-pill pointer-events-none absolute inset-0 rounded-xl"
+                          >
+                            <span
+                              aria-hidden="true"
+                              style={{ backgroundColor: "rgb(var(--mod-rgb))" }}
+                              className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full"
+                            />
+                          </motion.div>
+                        )}
+                        <LayoutGrid
+                          style={
+                            isHomeActive
+                              ? { color: "rgb(var(--mod-rgb))" }
+                              : undefined
+                          }
+                          className={`relative z-10 h-5 w-5 shrink-0 transition-colors ${
+                            isHomeActive
+                              ? ""
+                              : "text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]"
+                          }`}
+                        />
+                        <span className="relative z-10 truncate">Beranda</span>
+                      </button>
+                    );
+                  })()}
+
+                  <div
+                    aria-hidden="true"
+                    className="my-1.5 h-px bg-[var(--border-soft)]"
+                  />
+
                   {STUDIO_MODULES.map((item) => {
                     const Icon = item.icon;
                     const isActive = activeTab === item.id;
@@ -937,6 +1264,14 @@ function StudioWorkspaceContent() {
                   </div>
                 ) : (
                   <>
+                    {activeTab === "dashboard" && (
+                      <StudioDashboardTab
+                        userName={user.name}
+                        onNavigateTab={switchTab}
+                        onOpenAssistant={() => setAssistantOpen(true)}
+                      />
+                    )}
+
                     {activeTab === "hsk" && (
                       <HskArenaTab
                         showPinyin={hskPinyin}
@@ -963,22 +1298,32 @@ function StudioWorkspaceContent() {
                         showPinyin={translatorPinyin}
                         onInspectHanzi={handleInspectHanzi}
                         onUnauthorized={handleUnauthorized}
+                        externalHandoff={pendingSentenceHandoff}
+                        onConsumeExternalHandoff={handleConsumeSentenceHandoff}
                       />
                     )}
 
                     {activeTab === "drama" && (
-                      <DramaFinderTab onUnauthorized={handleUnauthorized} />
+                      <DramaFinderTab
+                        onInspectHanzi={handleInspectHanzi}
+                        onUnauthorized={handleUnauthorized}
+                      />
                     )}
 
                     {activeTab === "culinary" && (
                       <CulinaryDeciderTab
+                        showPinyin={culinaryPinyin}
                         onInspectHanzi={handleInspectHanzi}
                         onUnauthorized={handleUnauthorized}
                       />
                     )}
 
                     {activeTab === "shopping" && (
-                      <ShoppingAdvisorTab onUnauthorized={handleUnauthorized} />
+                      <ShoppingAdvisorTab
+                        showPinyin={shoppingPinyin}
+                        onInspectHanzi={handleInspectHanzi}
+                        onUnauthorized={handleUnauthorized}
+                      />
                     )}
                   </>
                 )}
@@ -990,7 +1335,7 @@ function StudioWorkspaceContent() {
 
       <StudioAssistantDrawer
         open={authChecked && Boolean(user) && assistantOpen && !isAssistantLocked}
-        activeModule={TAB_TO_BACKEND_MODULE[activeTab]}
+        activeModule={TAB_TO_BACKEND_MODULE[activeTab] ?? ""}
         showPinyin={activeShowPinyin}
         onClose={() => setAssistantOpen(false)}
         onExecuteHandoff={handleExecuteAssistantHandoff}
