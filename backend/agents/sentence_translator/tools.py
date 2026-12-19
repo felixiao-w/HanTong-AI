@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -178,6 +179,66 @@ _SIMP_ONLY_CHARS = frozenset(s for s, t in _SCRIPT_PAIRS if s != t)
 _TRAD_ONLY_CHARS = frozenset(t for s, t in _SCRIPT_PAIRS if s != t)
 
 _CJK_CHARS_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+_CJK_CHAR_CLASS = r"\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+_CJK_PUNCT_CLASS = r"？！。，、：；「」『』《》【】（）…"
+_INVISIBLE_TRANSLATION_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
+_CONTROL_CHARS_TRANSLATION_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+_PINYIN_TONE_MARK_RE = re.compile(r"[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙǕǗǙǛ]")
+_PINYIN_TONE_TRANSLATION = str.maketrans(
+    {
+        "ā": "a", "á": "a", "ǎ": "a", "à": "a",
+        "ē": "e", "é": "e", "ě": "e", "è": "e",
+        "ī": "i", "í": "i", "ǐ": "i", "ì": "i",
+        "ō": "o", "ó": "o", "ǒ": "o", "ò": "o",
+        "ū": "u", "ú": "u", "ǔ": "u", "ù": "u",
+        "ǖ": "v", "ǘ": "v", "ǚ": "v", "ǜ": "v", "ü": "v",
+        "Ā": "a", "Á": "a", "Ǎ": "a", "À": "a",
+        "Ē": "e", "É": "e", "Ě": "e", "È": "e",
+        "Ī": "i", "Í": "i", "Ǐ": "i", "Ì": "i",
+        "Ō": "o", "Ó": "o", "Ǒ": "o", "Ò": "o",
+        "Ū": "u", "Ú": "u", "Ǔ": "u", "Ù": "u",
+        "Ǖ": "v", "Ǘ": "v", "Ǚ": "v", "Ǜ": "v", "Ü": "v",
+    }
+)
+_PINYIN_SYLLABLE_RE = re.compile(
+    r"^(?:"
+    r"(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])"
+    r"(?:iang|iong|uang|ueng|ang|eng|ing|ong|iao|ian|uan|uai|uei|iou|ia|ie|io|iu|ua|uo|ui|ue|ve|ai|ei|ao|ou|an|en|in|un|vn|er|[aeiouvaeo])"
+    r"|"
+    r"(?:ang|eng|ing|ong|iao|ian|uan|ai|ei|ao|ou|an|en|er|[aeo])"
+    r")$"
+)
+_PRESERVED_LATIN_LOANWORDS = frozenset(
+    {
+        "wifi", "wi-fi", "pdf", "ktv", "hsk", "atm", "qr", "qris", "vip", "mrt", "lrt",
+        "gps", "usb", "sim", "vpn", "whatsapp", "wechat", "alipay", "iphone", "ipad",
+        "youtube", "tiktok", "email", "e-mail", "ok", "tv", "ac", "wc", "app", "cafe",
+        "coffee", "taxi", "hotel", "powerbank", "bluetooth", "earbud", "earbuds",
+        "headset", "laptop", "cny", "rmb", "idr", "usd", "bmi", "kfc", "spa", "pc",
+        "cpu", "ram", "ssd", "url", "pin", "otp", "ai", "5g", "4g",
+    }
+)
+_COMMON_ID_STARTERS = frozenset(
+    {
+        "kamu", "aku", "saya", "anda", "kita", "kami", "dia", "mereka", "ini", "itu",
+        "apa", "siapa", "mana", "kapan", "kenapa", "mengapa", "bagaimana", "gimana",
+        "tolong", "maaf", "permisi", "terima", "terimakasih", "apakah", "bisakah",
+        "bolehkah", "kalau", "jika", "mau", "ingin", "di", "ke", "dari", "ada",
+    }
+)
+_SOURCE_SPECIAL_TOKEN_RE = re.compile(r"[A-Za-z0-9]+(?:[-_.+/][A-Za-z0-9]+)*")
+_PARENS_SEGMENT_RE = re.compile(r"[(\（]([^()（）]{1,80})[)\）]")
+_FULLWIDTH_TO_ASCII_PINYIN_PUNCT = str.maketrans(
+    {
+        "？": "?",
+        "！": "!",
+        "。": ".",
+        "，": ",",
+        "、": ",",
+        "；": ";",
+        "：": ":",
+    }
+)
 _PLACEHOLDER_LOWER = PLACEHOLDER_GRAMMAR_NOTE.strip().lower()
 
 
@@ -281,11 +342,267 @@ def dedupe_sentences(
     return unique
 
 
+def normalize_translation_input(text: Any, *, max_length: int = 800) -> str:
+    """Membersihkan teks input dari karakter invisible/kontrol dan spasi liar dengan menjaga tanda baca & serapan."""
+    if text is None:
+        return ""
+    raw = str(text)
+    cleaned = _INVISIBLE_TRANSLATION_RE.sub("", raw)
+    cleaned = cleaned.replace("\u00a0", " ").replace("\t", " ")
+    cleaned = cleaned.replace("\r\n", "\n").replace("\r", "\n")
+    cleaned = _CONTROL_CHARS_TRANSLATION_RE.sub("", cleaned)
+
+    lines = [re.sub(r"[ \f\v]+", " ", line).strip() for line in cleaned.split("\n")]
+    cleaned = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    if max_length > 0 and len(cleaned) > max_length:
+        cleaned = cleaned[:max_length].rstrip()
+    return cleaned
+
+
+def _strip_paren_non_cjk(text: str) -> str:
+    """Menghapus segmen bacaan Latin/Pinyin dalam tanda kurung agar tidak mengganggu deteksi arah."""
+    return re.sub(
+        rf"[(\（][^()（）{_CJK_CHAR_CLASS}]*[)\）]",
+        " ",
+        text or "",
+    )
+
+
 def detect_translation_direction(text: str, requested_direction: str = "auto") -> str:
-    """Menentukan arah terjemahan ('id_to_zh' atau 'zh_to_id')."""
+    """Menentukan arah terjemahan ('id_to_zh' atau 'zh_to_id') dengan toleransi anotasi Pinyin dalam kurung."""
     if requested_direction in ("id_to_zh", "zh_to_id"):
         return requested_direction
-    return "zh_to_id" if _CJK_CHARS_RE.search(text or "") else "id_to_zh"
+    raw = normalize_translation_input(text or "", max_length=2000)
+    if not _CJK_CHARS_RE.search(raw):
+        return "id_to_zh"
+
+    stripped = _strip_paren_non_cjk(raw)
+    cjk_count = len(_CJK_CHARS_RE.findall(stripped))
+    if cjk_count == 0:
+        return "zh_to_id"
+
+    latin_words = re.findall(r"[A-Za-z]+", stripped)
+    latin_chars = sum(len(w) for w in latin_words)
+    asks_zh_meaning = bool(re.search(r"\b(?:arti|artinya|terjemahkan|maksud|meaning)\b", stripped, re.IGNORECASE))
+    if len(latin_words) >= 4 and latin_chars >= cjk_count * 3 and not asks_zh_meaning:
+        return "id_to_zh"
+    return "zh_to_id"
+
+
+def _is_pinyin_syllable(token: str) -> bool:
+    """Mengembalikan True bila token (berdiakritik/angka nada/polos) merupakan 1 suku kata Pinyin valid."""
+    raw = (token or "").strip()
+    if not raw or len(raw) > 8:
+        return False
+    base = re.sub(r"[1-5]$", "", raw)
+    if not base or not base.isalpha():
+        return False
+    # Lindungi kode alfanumerik atau akronim kapital pendek non-Pinyin (PDF, KTV, HSK, ATM, dll.)
+    if len(base) >= 2 and base.isupper():
+        return False
+    plain = base.translate(_PINYIN_TONE_TRANSLATION).lower()
+    if not re.fullmatch(r"[a-zv]+", plain):
+        return False
+    if _PINYIN_SYLLABLE_RE.fullmatch(plain):
+        return True
+    # Dukungan erhua singkat seperti `nar` / `dianr`
+    if len(plain) >= 3 and plain.endswith("r") and _PINYIN_SYLLABLE_RE.fullmatch(plain[:-1]):
+        return True
+    return False
+
+
+def _is_pinyin_word(token: str) -> bool:
+    """Mengembalikan True bila token merupakan 1 atau rangkaian 2–4 suku kata Pinyin (mis. 'xiexie', 'nihao')."""
+    if _is_pinyin_syllable(token):
+        return True
+    raw = (token or "").strip()
+    if not raw or len(raw) > 20 or not raw.isalpha():
+        return False
+    if len(raw) >= 2 and raw.isupper():
+        return False
+    plain = raw.translate(_PINYIN_TONE_TRANSLATION).lower()
+    if not re.fullmatch(r"[a-zv]{2,20}", plain):
+        return False
+
+    n = len(plain)
+    dp: List[Optional[int]] = [None] * (n + 1)
+    dp[0] = 0
+    for i in range(n):
+        if dp[i] is None or dp[i] >= 4:  # type: ignore[operator]
+            continue
+        for j in range(i + 1, min(n, i + 7) + 1):
+            sub = plain[i:j]
+            if _PINYIN_SYLLABLE_RE.fullmatch(sub):
+                next_count = dp[i] + 1  # type: ignore[operator]
+                if dp[j] is None or next_count < dp[j]:  # type: ignore[operator]
+                    dp[j] = next_count
+    return dp[n] is not None and dp[n] <= 4
+
+
+def _build_source_latin_allowlist(source_text: str) -> set[str]:
+    """Membangun allowlist kata serapan/akronim/brand sah yang memang muncul di teks sumber."""
+    allowlist: set[str] = set(_PRESERVED_LATIN_LOANWORDS)
+    raw = (source_text or "").strip()
+    if not raw:
+        return allowlist
+
+    entire_source_shouting = raw.isupper() and any(ch.isalpha() for ch in raw)
+    for tok in _SOURCE_SPECIAL_TOKEN_RE.findall(raw):
+        if not any(ch.isalpha() for ch in tok):
+            continue
+        low = tok.lower()
+        has_marker = bool(re.search(r"[-_.+/0-9]", tok))
+        is_acronym = len(tok) >= 2 and len(tok) <= 8 and tok.isupper() and tok.isalpha() and not entire_source_shouting
+        is_mixed_case = any(ch.isupper() for ch in tok[1:]) and any(ch.islower() for ch in tok)
+        is_proper_noun = (
+            len(tok) >= 2
+            and tok[0].isupper()
+            and tok.isalpha()
+            and not _PINYIN_TONE_MARK_RE.search(tok)
+            and low not in _COMMON_ID_STARTERS
+            and not entire_source_shouting
+        )
+        if has_marker or is_acronym or is_mixed_case or is_proper_noun or low in _PRESERVED_LATIN_LOANWORDS:
+            allowlist.add(low)
+            compact = low.replace("-", "")
+            if compact:
+                allowlist.add(compact)
+    return allowlist
+
+
+def _is_allowlisted_latin_token(token: str, allowlist: set[str]) -> bool:
+    low = (token or "").strip().lower()
+    if not low:
+        return False
+    if low in allowlist or low.replace("-", "") in allowlist:
+        return True
+    if any(ch.isdigit() for ch in low) and not re.fullmatch(r"[a-z]+[1-5]", low):
+        return True
+    if len(token) >= 2 and token.isupper() and token.isalpha():
+        return True
+    return False
+
+
+def _cleanup_cjk_spacing(text: str) -> str:
+    """Merapatkan spasi liar antar-Hanzi dan tanda baca CJK tanpa menyentuh spasi di sekitar serapan sah."""
+    s = re.sub(r"[ \t]+", " ", text or "").strip()
+    s = re.sub(rf"(?<=[{_CJK_CHAR_CLASS}]) +(?=[{_CJK_CHAR_CLASS}])", "", s)
+    s = re.sub(rf"(?<=[{_CJK_CHAR_CLASS}]) +(?=[{_CJK_PUNCT_CLASS}])", "", s)
+    s = re.sub(rf"(?<=[{_CJK_PUNCT_CLASS}]) +(?=[{_CJK_CHAR_CLASS}])", "", s)
+    s = re.sub(rf"(?<=[{_CJK_CHAR_CLASS}]) +(?=[?!.,;:])", "", s)
+    return re.sub(r"[ \t]+", " ", s).strip()
+
+
+def sanitize_translated_mandarin(text: Any, *, source_text: str = "") -> str:
+    """Gerbang akhir deterministik yang membersihkan kebocoran Pinyin/Latin di dalam teks Mandarin."""
+    raw = normalize_translation_input(text, max_length=2000)
+    if not raw or not _CJK_CHARS_RE.search(raw):
+        return raw
+
+    allowlist = _build_source_latin_allowlist(source_text)
+
+    # a) Hapus segmen bacaan Pinyin di dalam tanda kurung `(...)` / `（...）`
+    def _replace_paren(match: re.Match[str]) -> str:
+        inner = match.group(1).strip()
+        if not inner or _CJK_CHARS_RE.search(inner):
+            return match.group(0)
+        if not re.search(r"[A-Za-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙǕǗǙǛ]", inner):
+            return match.group(0)
+        words = re.findall(r"[A-Za-z0-9āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙǕǗǙǛüÜ-]+", inner)
+        if words and all(_is_allowlisted_latin_token(w, allowlist) for w in words):
+            return match.group(0)
+        if _PINYIN_TONE_MARK_RE.search(inner):
+            return " "
+        if words and all(_is_pinyin_word(w) for w in words):
+            return " "
+        return match.group(0)
+
+    cleaned = _PARENS_SEGMENT_RE.sub(_replace_paren, raw)
+
+    # b) Hapus token Latin yang mengandung diakritik nada Pinyin kecuali termasuk allowlist
+    toned_token_re = re.compile(
+        r"[A-Za-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙǕǗǙǛüÜ'’]+"
+    )
+
+    def _replace_toned(match: re.Match[str]) -> str:
+        tok = match.group(0)
+        if not _PINYIN_TONE_MARK_RE.search(tok):
+            return tok
+        if _is_allowlisted_latin_token(tok, allowlist):
+            return tok
+        return " "
+
+    cleaned = toned_token_re.sub(_replace_toned, cleaned)
+
+    # c) Hapus token/urutan suku kata Pinyin polos yang diapit langsung karakter CJK di kedua sisi
+    sandwiched_re = re.compile(
+        rf"(?<=[{_CJK_CHAR_CLASS}])\s*([A-Za-z0-9'-]+(?:\s+[A-Za-z0-9'-]+)*)\s*(?=[{_CJK_CHAR_CLASS}])"
+    )
+
+    def _replace_sandwiched(match: re.Match[str]) -> str:
+        seq = match.group(1)
+        parts = [p for p in seq.split() if p]
+        if not parts:
+            return match.group(0)
+        if all(
+            not _is_allowlisted_latin_token(p, allowlist) and _is_pinyin_word(p)
+            for p in parts
+        ):
+            return ""
+        return match.group(0)
+
+    cleaned = sandwiched_re.sub(_replace_sandwiched, cleaned)
+
+    # d) Rapikan spasi liar antar-Hanzi & tanda baca
+    cleaned = _cleanup_cjk_spacing(cleaned)
+    return cleaned if cleaned else raw.strip()
+
+
+def _format_generated_pinyin(zh_text: str) -> str:
+    generated = to_pinyin(zh_text)
+    if not generated:
+        return ""
+    formatted = generated.translate(_FULLWIDTH_TO_ASCII_PINYIN_PUNCT)
+    formatted = re.sub(r"\s+([?!.,;:])", r"\1", formatted)
+    return re.sub(r"\s+", " ", formatted).strip()
+
+
+def sync_mandarin_pinyin(
+    translated_text: str,
+    candidate_pinyin: str = "",
+    *,
+    force_resync: bool = False,
+) -> str:
+    """Menjaga `pinyin` 100% sinkron dengan `translated_text` bersih."""
+    zh = (translated_text or "").strip()
+    cjk_count = len(_CJK_CHARS_RE.findall(zh))
+    cand = normalize_translation_input(candidate_pinyin, max_length=2000)
+    if cjk_count == 0:
+        return cand
+
+    needs_regen = force_resync or not cand or bool(_CJK_CHARS_RE.search(cand))
+    if not needs_regen:
+        # Hitung perkiraan suku kata Pinyin dengan mengecualikan serapan Latin yang muncul verbatim di zh
+        cand_for_count = cand
+        for tok in _SOURCE_SPECIAL_TOKEN_RE.findall(zh):
+            if any(ch.isalpha() for ch in tok):
+                cand_for_count = re.sub(rf"\b{re.escape(tok)}\b", " ", cand_for_count, flags=re.IGNORECASE)
+        vowel_clusters = re.findall(
+            r"[aeiouüāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]+",
+            cand_for_count.lower(),
+        )
+        syllable_count = len(vowel_clusters)
+        if syllable_count == 0 or abs(syllable_count - cjk_count) > max(1, round(cjk_count * 0.25)):
+            needs_regen = True
+
+    if needs_regen:
+        regenerated = _format_generated_pinyin(zh)
+        if regenerated:
+            return regenerated
+
+    cand = cand.translate(_FULLWIDTH_TO_ASCII_PINYIN_PUNCT)
+    cand = re.sub(r"\s+([?!.,;:])", r"\1", cand)
+    return re.sub(r"\s+", " ", cand).strip()
 
 
 def _pick_first(row: Dict[str, Any], candidates: Sequence[str], default: str = "") -> str:
@@ -365,6 +682,109 @@ def _row_matches_category_terms(row: Dict[str, Any], category_terms: Sequence[st
     return any(term in cand or cand in term for cand in candidates for term in category_terms)
 
 
+_ID_CORPUS_STOPWORDS = frozenset({
+    "saya", "aku", "kamu", "anda", "dia", "kami", "kita", "mereka",
+    "ini", "itu", "yang", "di", "ke", "dari", "dan", "atau", "apa", "apakah",
+    "untuk", "buat", "dengan", "sama", "mau", "ingin", "bisa", "dapat", "akan",
+    "sudah", "telah", "belum", "sedang", "lagi", "tidak", "tak", "nggak", "gak",
+    "bukan", "jangan", "ya", "iya", "dong", "sih", "deh", "nih", "kok", "kan",
+    "pun", "lah", "kah", "juga", "saja", "aja", "hanya", "lebih", "sangat",
+    "sekali", "ada", "adalah", "jadi", "kalau", "kalo", "jika", "bila", "karena",
+    "sebab", "tapi", "tetapi", "namun", "tolong", "mohon", "silakan", "coba",
+    "nya", "si", "sang", "para", "pada", "dalam",
+    "the", "is", "are", "to", "of", "in", "a", "an",
+})
+
+_CJK_COMMON_FUNCTION_CHARS = frozenset(
+    "的了是在我你他她它们这那一个不有和就也都吗呢吧啊呀着过把被给让对从向到很太真"
+)
+
+_CJK_CHUNK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+")
+
+
+def _extract_cjk_chunks(text: str) -> List[str]:
+    return _CJK_CHUNK_RE.findall(text or "")
+
+
+def _extract_meaningful_id_tokens(text: str) -> List[str]:
+    out: List[str] = []
+    seen: set[str] = set()
+    for tok in re.findall(r"[a-z0-9]+", (text or "").lower()):
+        if len(tok) >= 2 and tok not in _ID_CORPUS_STOPWORDS and tok not in seen:
+            seen.add(tok)
+            out.append(tok)
+    return out
+
+
+def _row_matches_cjk_query(mandarin: str, cjk_chunks: Sequence[str]) -> bool:
+    if not mandarin or not cjk_chunks:
+        return False
+    joined = "".join(cjk_chunks)
+    if not joined:
+        return False
+    # Kata CJK pendek (1-4 karakter, mis. 偏心, 你好, 麻婆豆腐): wajib substring utuh di mandarin
+    if len(joined) <= 4:
+        return all(chunk in mandarin for chunk in cjk_chunks if chunk)
+
+    # Kalimat CJK panjang (>= 5 karakter): cocok frasa utuh >= 2, bigram bermakna, atau >= 2 karakter unik bermakna
+    for chunk in cjk_chunks:
+        if len(chunk) >= 2 and chunk in mandarin:
+            return True
+    for chunk in cjk_chunks:
+        for i in range(len(chunk) - 1):
+            bigram = chunk[i : i + 2]
+            if any(ch not in _CJK_COMMON_FUNCTION_CHARS for ch in bigram) and bigram in mandarin:
+                return True
+    unique_content = list(dict.fromkeys(ch for ch in joined if ch not in _CJK_COMMON_FUNCTION_CHARS))
+    if unique_content:
+        return sum(1 for ch in unique_content if ch in mandarin) >= 2
+    unique_all = list(dict.fromkeys(joined))
+    return sum(1 for ch in unique_all if ch in mandarin) >= 2
+
+
+def _row_is_relevant_to_query(
+    row: Dict[str, Any],
+    raw_query: str,
+    translated_hint: Optional[str] = None,
+    *,
+    allow_category_match: bool = False,
+) -> bool:
+    query = (raw_query or "").strip()
+    if not query:
+        return True
+    mandarin = str(row.get("mandarin") or "")
+    indonesian = str(row.get("indonesian") or "").lower()
+
+    cjk_chunks = _extract_cjk_chunks(query)
+    if cjk_chunks:
+        return _row_matches_cjk_query(mandarin, cjk_chunks)
+
+    meaningful = _extract_meaningful_id_tokens(query)
+    if meaningful:
+        cat_norm = re.sub(r"[_\-]+", " ", str(row.get("category") or "").lower()) if allow_category_match else ""
+        for tok in meaningful:
+            pat = rf"\b(?:me|mem|men|meng|meny|ber|ter|di|pe|pem|pen|peng|ke)?{re.escape(tok)}(?:kan|an|i|nya|lah|kah)?\b"
+            if re.search(pat, indonesian):
+                return True
+            if cat_norm and re.search(rf"\b{re.escape(tok)}\b", cat_norm):
+                return True
+        if translated_hint:
+            hint_chunks = _extract_cjk_chunks(translated_hint)
+            if hint_chunks and _row_matches_cjk_query(mandarin, hint_chunks):
+                return True
+        return False
+
+    # Edge case: query hanya terdiri dari stopword (mis. "apa ini?")
+    stripped_q = re.sub(r"[^\w\s]+", " ", query.lower()).strip()
+    stripped_ind = re.sub(r"[^\w\s]+", " ", indonesian).strip()
+    if stripped_q and stripped_q in stripped_ind:
+        return True
+    all_toks = [t for t in re.findall(r"[a-z0-9]+", query.lower()) if len(t) >= 2]
+    if all_toks:
+        return all(re.search(rf"\b{re.escape(tok)}\b", indonesian) for tok in all_toks)
+    return False
+
+
 def _fetch_sentence_candidates(
     conn: sqlite3.Connection,
     actual_cols: List[str],
@@ -373,7 +793,7 @@ def _fetch_sentence_candidates(
     category_terms: Sequence[str],
     fetch_limit: int,
 ) -> List[Dict[str, Any]]:
-    """Mengambil kandidat korpus terurut secara cepat via FTS5 `sentences_fts` / SQL terindeks."""
+    """Mengambil kandidat korpus terurut secara cepat via exact CJK LIKE / FTS5 `sentences_fts` / SQL terindeks."""
     select_cols_sql = ", ".join(f"t.{db._quote_ident(col)}" for col in output_cols)
     actual_lower = {c.lower(): c for c in actual_cols}
     cat_col = actual_lower.get("category") or actual_lower.get("topic")
@@ -415,8 +835,34 @@ def _fetch_sentence_candidates(
                 seen_row_sigs.add(sig)
                 collected.append(d)
 
+    cjk_chunks = _extract_cjk_chunks(raw_q)
+    cjk_joined = "".join(cjk_chunks)
+    mandarin_col = actual_lower.get("mandarin")
+
+    # 0) Prioritas exact substring pada kolom mandarin untuk kata CJK pendek (1-4 huruf, mis. 偏心, 你好, 麻婆豆腐)
+    if cjk_chunks and len(cjk_joined) <= 4 and mandarin_col:
+        chunk_clauses = [
+            f"COALESCE(CAST(t.{db._quote_ident(mandarin_col)} AS TEXT), '') LIKE ?"
+            for _ in cjk_chunks
+        ]
+        chunk_params = [f"%{chunk}%" for chunk in cjk_chunks]
+        where_parts = [*chunk_clauses, *cat_clauses]
+        exact_sql = (
+            f"SELECT {select_cols_sql} "
+            f"FROM {db._quote_ident(TABLE)} AS t "
+            f"WHERE {' AND '.join(where_parts)} "
+            f"ORDER BY t.rowid ASC LIMIT ?"
+        )
+        _add_rows(conn.execute(exact_sql, [*chunk_params, *cat_params, fetch_limit]).fetchall())
+        if collected:
+            return collected
+
+    # Untuk query non-CJK, prioritaskan kata kunci bermakna (tanpa stopword umum seperti "saya"/"mau")
+    meaningful_id = [] if cjk_chunks else _extract_meaningful_id_tokens(raw_q)
+    search_q = " ".join(meaningful_id) if meaningful_id else raw_q
+
     # 1) Jalur cepat FTS5 BM25
-    fts_query = db._build_fts5_query(raw_q)
+    fts_query = db._build_fts5_query(search_q)
     if fts_query:
         fts_table = f"{TABLE}_fts"
         fts_table_q = db._quote_ident(fts_table)
@@ -435,17 +881,22 @@ def _fetch_sentence_candidates(
     if collected:
         return collected
 
-    # 2) Fallback LIKE terparameterisasi hanya bila FTS5 kosong (mis. frase CJK tanpa spasi seperti 麻婆豆腐)
-    tokens = db._extract_tokens(raw_q, extract_cjk_chars=False)
-    if not tokens:
-        cleaned_raw = re.sub(r"[\"*:\-\(\)\^\+~{}\[\]\\/|!@#$%&=<>?,.;']+", " ", raw_q).strip()
-        if cleaned_raw:
-            tokens = [cleaned_raw]
-    searchable = [c for c in ("mandarin", "indonesian", "pinyin", "grammar_note") if c in output_cols] or output_cols
-    if tokens and searchable:
+    # 2) Fallback LIKE terparameterisasi hanya bila FTS5 kosong
+    if cjk_chunks and mandarin_col:
+        like_tokens = [chunk for chunk in cjk_chunks if len(chunk) >= 2] or [cjk_joined]
+        searchable = [mandarin_col]
+    else:
+        like_tokens = meaningful_id or db._extract_tokens(search_q, extract_cjk_chars=False)
+        if not like_tokens:
+            cleaned_raw = re.sub(r"[\"*:\-\(\)\^\+~{}\[\]\\/|!@#$%&=<>?,.;']+", " ", search_q).strip()
+            if cleaned_raw:
+                like_tokens = [cleaned_raw]
+        searchable = [c for c in ("indonesian", "pinyin") if c in output_cols] or output_cols
+
+    if like_tokens and searchable:
         score_parts: List[str] = []
         like_params: List[Any] = []
-        for tok in tokens[:4]:
+        for tok in like_tokens[:4]:
             per_col = [f"LOWER(COALESCE(CAST(t.{db._quote_ident(col)} AS TEXT), '')) LIKE ?" for col in searchable]
             score_parts.append(f"(CASE WHEN ({' OR '.join(per_col)}) THEN 1 ELSE 0 END)")
             pat = f"%{tok.lower()}%"
@@ -470,16 +921,34 @@ def query_sentences(
     category: Optional[str] = None,
     meaningful_grammar_only: bool = False,
     prefer_script: Optional[str] = None,
+    translated_hint: Optional[str] = None,
     limit: int = 5,
     relax_filters: bool = True,
     db_path: Optional[Path] = None,
 ) -> StudioQueryResult:
-    """Mesin retrieval korpus `sentences` terindeks (< 50ms umum) dengan dedup tanda baca, filter kategori & skrip."""
+    """Mesin retrieval korpus `sentences` terindeks (< 50ms umum) dengan dedup tanda baca, relevansi ketat, & filter skrip."""
     safe_limit = max(1, min(int(limit or 5), 20))
     fetch_limit = min(60, max(safe_limit * 6, 30))
     raw_query = (query or "").strip()
     active_cat = category.strip() if category and category.strip() else None
     active_grammar_only = meaningful_grammar_only
+
+    def _normalize_and_filter_relevance(
+        rows: Sequence[Dict[str, Any]],
+        *,
+        allow_cat: bool,
+    ) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for row in rows:
+            norm = normalize_sentence_row(row)
+            if norm is not None and _row_is_relevant_to_query(
+                norm,
+                raw_query,
+                translated_hint,
+                allow_category_match=allow_cat,
+            ):
+                out.append(norm)
+        return out
 
     target_db = db_path
     db.ensure_db_initialized(target_db)
@@ -500,21 +969,17 @@ def query_sentences(
 
         cat_terms = _expand_category_terms(active_cat)
         raw_pool = _fetch_sentence_candidates(conn, actual_cols, output_cols, raw_query, cat_terms, fetch_limit)
+        normalized_pool = _normalize_and_filter_relevance(raw_pool, allow_cat=bool(cat_terms))
 
         relaxed_steps: List[str] = []
-        if not raw_pool and relax_filters and cat_terms:
+        if not normalized_pool and relax_filters and cat_terms:
             relaxed_steps.append(f"kategori ('{active_cat}')")
             active_cat = None
             cat_terms = []
             raw_pool = _fetch_sentence_candidates(conn, actual_cols, output_cols, raw_query, [], fetch_limit)
+            normalized_pool = _normalize_and_filter_relevance(raw_pool, allow_cat=False)
 
-        normalized_pool: List[Dict[str, Any]] = []
-        for row in raw_pool:
-            norm = normalize_sentence_row(row)
-            if norm is not None:
-                normalized_pool.append(norm)
-
-        if cat_terms:
+        if cat_terms and normalized_pool:
             cat_filtered = [item for item in normalized_pool if _row_matches_category_terms(item, cat_terms)]
             if cat_filtered:
                 normalized_pool = cat_filtered
@@ -525,22 +990,15 @@ def query_sentences(
             else:
                 normalized_pool = []
 
-        if active_grammar_only:
+        if active_grammar_only and normalized_pool:
             grammar_filtered = [item for item in normalized_pool if item.get("has_meaningful_grammar")]
             if grammar_filtered:
                 normalized_pool = grammar_filtered
-            elif relax_filters and normalized_pool:
+            elif relax_filters:
                 relaxed_steps.append("catatan tata bahasa bermakna")
                 active_grammar_only = False
             else:
                 normalized_pool = []
-
-        if not normalized_pool and relax_filters and raw_query:
-            relaxed_steps.append(f"kata kunci ('{raw_query}')")
-            fallback_rows = _fetch_sentence_candidates(conn, actual_cols, output_cols, "", [], fetch_limit)
-            normalized_pool = [
-                n for r in fallback_rows if (n := normalize_sentence_row(r)) is not None
-            ]
     finally:
         conn.close()
 
@@ -566,12 +1024,12 @@ def query_sentences(
 
     ranked = [item for _idx, item in sorted(enumerate(deduped), key=_sort_key)]
     clean_records = [strip_internal_fields(item) for item in ranked[:safe_limit]]
-    relaxed_notice = format_relaxed_notice(relaxed_steps)
+    relaxed_notice = format_relaxed_notice(relaxed_steps) if clean_records else None
 
     return {
         "records": clean_records,
         "total_matches": len(ranked),
-        "relaxed_steps": relaxed_steps,
+        "relaxed_steps": relaxed_steps if clean_records else [],
         "relaxed_notice": relaxed_notice,
         "meta": {
             "table": TABLE,
@@ -588,6 +1046,7 @@ def search_corpus_sentences(
     *,
     category: Optional[str] = None,
     prefer_script: Optional[str] = None,
+    translated_hint: Optional[str] = None,
     db_path: Optional[Path] = None,
 ) -> List[Dict[str, Any]]:
     """Wrapper ringkas untuk `/studio/sentence/translate` mengembalikan contoh korpus bersih & bebas duplikat."""
@@ -596,6 +1055,7 @@ def search_corpus_sentences(
         category=category,
         meaningful_grammar_only=False,
         prefer_script=prefer_script,
+        translated_hint=translated_hint,
         limit=limit,
         relax_filters=True,
         db_path=db_path,

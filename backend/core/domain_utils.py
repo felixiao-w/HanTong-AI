@@ -249,6 +249,81 @@ class StudioQueryResult(TypedDict):
     meta: dict[str, Any]
 
 
+_CONSTRAINT_EXACT_LABELS: dict[str, str] = {
+    "no_pork": "tanpa babi (no_pork)",
+    "no_alcohol": "tanpa alkohol (no_alcohol)",
+    "no_seafood": "tanpa seafood",
+    "not_spicy": "tidak pedas",
+    "vegetarian": "vegetarian",
+}
+
+_TIME_BUDGET_LABELS: dict[str, str] = {
+    "movie": "durasi film",
+    "short_series": "serial singkat",
+    "marathon": "serial maraton",
+}
+
+
+def _humanize_constraint_label(raw: str) -> str:
+    """Mengubah token filter teknis menjadi label Bahasa Indonesia ramah pengguna."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    low = text.lower()
+    if low in _CONSTRAINT_EXACT_LABELS:
+        return _CONSTRAINT_EXACT_LABELS[low]
+
+    m = re.match(r"^min_rating\s*>=\s*([0-9]+(?:\.[0-9]+)?)$", text, re.IGNORECASE)
+    if m:
+        return f"rating minimal {m.group(1)}"
+
+    m = re.match(r"^min_votes\s*>=\s*(\d+)$", text, re.IGNORECASE)
+    if m:
+        votes_fmt = f"{int(m.group(1)):,}".replace(",", ".")
+        return f"minimal {votes_fmt} voter"
+
+    m = re.match(r"^min_year\s*>=\s*(\d{4})$", text, re.IGNORECASE)
+    if m:
+        return f"tahun rilis minimal {m.group(1)}"
+
+    m = re.match(r"^max_budget\s*<=\s*([0-9]+(?:\.[0-9]+)?)$", text, re.IGNORECASE)
+    if m:
+        return f"anggaran maksimal ¥{m.group(1)}"
+
+    m = re.match(r"^avoid_genres\s*=\s*(.+)$", text, re.IGNORECASE)
+    if m:
+        val = m.group(1).strip().strip("'\"")
+        return f"hindari genre {val}"
+
+    m = re.match(r"^time_budget\s*=\s*['\"]?([a-z_]+)['\"]?$", text, re.IGNORECASE)
+    if m:
+        val = m.group(1).lower()
+        return _TIME_BUDGET_LABELS.get(val, f"durasi {val}")
+
+    m = re.match(r"^status\s*=\s*['\"]?([^'\"]+)['\"]?$", text, re.IGNORECASE)
+    if m:
+        val = m.group(1).strip()
+        return "status masih tayang" if val.lower() == "airing" else f"status {val}"
+
+    m = re.match(r"^region\s*=\s*['\"]?([^'\"]+)['\"]?$", text, re.IGNORECASE)
+    if m:
+        return f"wilayah {m.group(1).strip()}"
+
+    m = re.match(r"^category\s*=\s*['\"]?([^'\"]+)['\"]?$", text, re.IGNORECASE)
+    if m:
+        return f"kategori '{m.group(1).strip()}'"
+
+    m = re.match(r"^keyword\s*=\s*['\"]?([^'\"]+)['\"]?$", text, re.IGNORECASE)
+    if m:
+        return f"kata kunci '{m.group(1).strip()}'"
+
+    m = re.match(r"^main_ingredient\s*=\s*['\"]?([^'\"]+)['\"]?$", text, re.IGNORECASE)
+    if m:
+        return f"bahan utama '{m.group(1).strip()}'"
+
+    return text
+
+
 def format_relaxed_notice(
     relaxed_steps: Sequence[str],
     *,
@@ -258,7 +333,7 @@ def format_relaxed_notice(
     cleaned_steps: list[str] = []
     seen_steps: set[str] = set()
     for step in relaxed_steps:
-        text = str(step or "").strip()
+        text = _humanize_constraint_label(step)
         if text and text not in seen_steps:
             seen_steps.add(text)
             cleaned_steps.append(text)
@@ -269,7 +344,7 @@ def format_relaxed_notice(
     cleaned_hard: list[str] = []
     seen_hard: set[str] = set()
     for item in hard_constraints_kept:
-        text = str(item or "").strip()
+        text = _humanize_constraint_label(item)
         if text and text not in seen_hard:
             seen_hard.add(text)
             cleaned_hard.append(text)
